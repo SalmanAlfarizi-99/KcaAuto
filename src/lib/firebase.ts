@@ -90,4 +90,22 @@ export async function signOutUser(): Promise<void> {
   await signOut(auth);
 }
 
+export function formatAuthErrorMessage(err: unknown): string {
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+  if (code === 'auth/unauthorized-domain') {
+    return 'Domain web belum diizinkan di Firebase Console → Authentication → Settings → Authorized domains.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Popup login diblokir browser. Izinkan popup untuk situs ini lalu coba lagi.';
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Login Google dibatalkan.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Koneksi internet bermasalah saat login Google.';
+  }
+  return 'Login Google gagal. Pastikan akun & domain sudah benar.';
+}
+
 export { firebaseConfig };

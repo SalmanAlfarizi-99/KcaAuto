@@ -28,6 +28,11 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  input:focus::placeholder,
+  textarea:focus::placeholder {
+    color: transparent !important;
+  }
 }
 
 /* Editable manual input cell matching PDF legend "Bagian yang harus diisi secara manual" */

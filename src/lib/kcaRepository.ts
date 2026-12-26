@@ -85,6 +85,14 @@ export function saveLocalLines(lines: KcaLineRecord[]): void {
   }
 }
 
+export function findUnsyncedLocalLines(
+  localLines: KcaLineRecord[],
+  cloudLines: KcaLineRecord[]
+): KcaLineRecord[] {
+  const cloudIds = new Set(cloudLines.map((l) => l.id));
+  return localLines.filter((local) => local.ownerId === 'demo' && !cloudIds.has(local.id));
+}
+
 // ---------------------------------------------------------------------------
 // Firestore Cloud Persistence (owner-isolated per firebase-blueprint.json)
 // ---------------------------------------------------------------------------

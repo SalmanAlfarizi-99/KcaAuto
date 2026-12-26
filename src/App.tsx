@@ -16,11 +16,13 @@ import {
   GitBranch,
   Layers,
   LayoutDashboard,
+  LayoutGrid,
   LineChart,
   ListChecks,
   LogOut,
   Menu,
   Plus,
+  RefreshCw,
   Save,
   Settings2,
   Table2,
@@ -30,11 +32,18 @@ import {
   X,
 } from 'lucide-react';
 import type { KcaLineRecord, SheetId } from './types/kca';
-import { auth, signInWithGoogle, signOutUser, testConnection } from './lib/firebase';
+import {
+  auth,
+  formatAuthErrorMessage,
+  signInWithGoogle,
+  signOutUser,
+  testConnection,
+} from './lib/firebase';
 import {
   deleteCloudLine,
   downloadJson,
   ensureUserProfile,
+  findUnsyncedLocalLines,
   isWorkspaceInitialized,
   listCloudLines,
   loadLocalLines,
@@ -49,7 +58,9 @@ import {
   resetLineData,
 } from './data/seedTubeAssyLine3';
 import { applyForecastToKanban } from './utils/kcaMath';
+import { attachGlobalInputUx } from './utils/inputUx';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
+import { HomeScreen } from './components/HomeScreen';
 import { NewLineModal } from './components/NewLineModal';
 import { EditLineModal } from './components/EditLineModal';
 import { OverviewProfitSheet } from './components/sheets/OverviewProfitSheet';
@@ -117,7 +128,8 @@ function KcaApp() {
     markWorkspaceInitialized('demo');
     return [createTubeAssyLine3Seed('demo')];
   });
-  const [activeLineId, setActiveLineId] = useState<string>(() => lines[0]?.id ?? '');
+  // Always land on neutral Beranda on initial load / refresh (never stuck on Tube Assy Line 3)
+  const [activeLineId, setActiveLineId] = useState<string>('');
   const [activeSheet, setActiveSheet] = useState<SheetId>('overview');
   const [focusedKaizenId, setFocusedKaizenId] = useState<string | null>(null);
 
@@ -126,14 +138,26 @@ function KcaApp() {
   const [editLineOpen, setEditLineOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<KcaLineRecord | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [pendingLocalSync, setPendingLocalSync] = useState<KcaLineRecord[]>([]);
   const [toast, setToast] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastSavedHashesRef = useRef<Map<string, string>>(new Map());
+  const dirtyLineIdsRef = useRef<Set<string>>(new Set());
+  const lastCloudFetchAtRef = useRef<number>(0);
 
-  const activeRecord = lines.find((l) => l.id === activeLineId) ?? lines[0] ?? null;
+  const activeRecord = activeLineId
+    ? lines.find((l) => l.id === activeLineId) ?? null
+    : null;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast(''), 3200);
+    window.setTimeout(() => setToast(''), 3600);
+  }, []);
+
+  // Global keyboard & focus UX (Enter -> next input, auto-clear default 0 on focus)
+  useEffect(() => {
+    return attachGlobalInputUx();
   }, []);
 
   // Boot Firestore connection check & auth listener
@@ -142,59 +166,161 @@ function KcaApp() {
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
       setAuthReady(true);
+      if (!u) {
+        setPendingLocalSync([]);
+        lastSavedHashesRef.current.clear();
+        dirtyLineIdsRef.current.clear();
+      }
     });
     return unsub;
   }, []);
 
-  // Load cloud lines once authenticated (strictly owner-scoped)
-  useEffect(() => {
-    if (!authReady || !user) return;
-    let cancelled = false;
-    (async () => {
+  const fetchCloudLines = useCallback(
+    async (uid: string, displayName: string, options?: { silent?: boolean; initial?: boolean }) => {
+      setCloudSyncing(true);
       try {
-        await ensureUserProfile(user.uid, user.displayName || 'Engineer');
-        const cloud = await listCloudLines(user.uid);
-        if (cancelled) return;
-        if (cloud.length > 0) {
-          const normalized = cloud.map(normalizeLineRecord);
-          markWorkspaceInitialized(user.uid);
-          setLines(normalized);
-          setActiveLineId(normalized[0].id);
-          saveLocalLines(normalized);
-          showToast(`${normalized.length} line dimuat dari cloud.`);
-        } else if (!isWorkspaceInitialized(user.uid)) {
-          // Seed initial demo line once for a brand-new user account only
-          const seed = createTubeAssyLine3Seed(user.uid);
-          await saveCloudLine(user.uid, seed);
-          markWorkspaceInitialized(user.uid);
-          if (!cancelled) {
-            setLines([seed]);
-            setActiveLineId(seed.id);
-            saveLocalLines([seed]);
+        await ensureUserProfile(uid, displayName);
+        const cloud = await listCloudLines(uid);
+        lastCloudFetchAtRef.current = Date.now();
+        const normalized = cloud.map(normalizeLineRecord);
+
+        // Remember hashes of what is already safely stored in cloud
+        normalized.forEach((rec) => {
+          lastSavedHashesRef.current.set(rec.id, JSON.stringify({
+            lineName: rec.lineName,
+            productFamily: rec.productFamily,
+            monthLabel: rec.monthLabel,
+            groupName: rec.groupName,
+            picName: rec.picName,
+            data: rec.data,
+          }));
+          dirtyLineIdsRef.current.delete(rec.id);
+        });
+
+        if (options?.initial) {
+          const localSnapshot = loadLocalLines().map(normalizeLineRecord);
+          const unsyncedLocal = findUnsyncedLocalLines(localSnapshot, normalized);
+          // Exclude untouched sample seed if user already has cloud lines
+          const meaningfulUnsynced =
+            normalized.length > 0
+              ? unsyncedLocal.filter((l) => l.id !== 'tube-assy-line-3')
+              : unsyncedLocal;
+          if (meaningfulUnsynced.length > 0) {
+            setPendingLocalSync(meaningfulUnsynced);
+          } else {
+            setPendingLocalSync([]);
           }
-        } else if (!cancelled) {
+        }
+
+        if (normalized.length > 0) {
+          markWorkspaceInitialized(uid);
+          setLines(normalized);
+          saveLocalLines(normalized);
+          // Stay on Beranda if user hasn't picked a line; clear if previously open line was deleted remotely
+          setActiveLineId((prev) =>
+            prev && normalized.some((l) => l.id === prev) ? prev : ''
+          );
+          if (!options?.silent) {
+            showToast(`${normalized.length} line tersinkron dari cloud.`);
+          }
+        } else if (!isWorkspaceInitialized(uid)) {
+          // Seed initial demo line once for a brand-new user account only
+          const seed = createTubeAssyLine3Seed(uid);
+          await saveCloudLine(uid, seed);
+          markWorkspaceInitialized(uid);
+          setLines([seed]);
+          setActiveLineId('');
+          saveLocalLines([seed]);
+          lastSavedHashesRef.current.set(seed.id, JSON.stringify({
+            lineName: seed.lineName,
+            productFamily: seed.productFamily,
+            monthLabel: seed.monthLabel,
+            groupName: seed.groupName,
+            picName: seed.picName,
+            data: seed.data,
+          }));
+        } else {
           setLines([]);
           setActiveLineId('');
           saveLocalLines([]);
         }
       } catch (err) {
         console.error('Failed loading cloud lines:', err);
-        showToast('Gagal sinkronisasi cloud — bekerja pada mode lokal.');
+        if (!options?.silent) {
+          showToast('Gagal memuat data cloud — periksa koneksi atau izin domain Firebase.');
+        }
+      } finally {
+        setCloudSyncing(false);
       }
-    })();
-    return () => {
-      cancelled = true;
+    },
+    [showToast]
+  );
+
+  // Load cloud lines once authenticated (strictly owner-scoped, stays on Beranda)
+  useEffect(() => {
+    if (!authReady || !user) return;
+    fetchCloudLines(user.uid, user.displayName || 'Engineer', { initial: true });
+  }, [authReady, user, fetchCloudLines]);
+
+  // Auto-refresh from cloud when user switches back to this tab/phone browser (throttled >= 15s)
+  useEffect(() => {
+    if (!user) return;
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (dirtyLineIdsRef.current.size > 0) return;
+      if (Date.now() - lastCloudFetchAtRef.current < 15000) return;
+      fetchCloudLines(user.uid, user.displayName || 'Engineer', { silent: true });
     };
-  }, [authReady, user, showToast]);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [user, fetchCloudLines]);
 
   // Persist local draft immediately when lines change
   useEffect(() => {
     saveLocalLines(lines);
   }, [lines]);
 
+  // Debounced auto-save to Firestore whenever active line changes while signed in
+  useEffect(() => {
+    if (!user || !activeRecord) return;
+    if (!dirtyLineIdsRef.current.has(activeRecord.id)) return;
+
+    const payloadHash = JSON.stringify({
+      lineName: activeRecord.lineName,
+      productFamily: activeRecord.productFamily,
+      monthLabel: activeRecord.monthLabel,
+      groupName: activeRecord.groupName,
+      picName: activeRecord.picName,
+      data: activeRecord.data,
+    });
+    if (lastSavedHashesRef.current.get(activeRecord.id) === payloadHash) {
+      dirtyLineIdsRef.current.delete(activeRecord.id);
+      return;
+    }
+
+    setSaveState('saving');
+    const recordSnapshot: KcaLineRecord = { ...activeRecord, ownerId: user.uid };
+    const timer = window.setTimeout(async () => {
+      try {
+        await saveCloudLine(user.uid, recordSnapshot);
+        lastSavedHashesRef.current.set(recordSnapshot.id, payloadHash);
+        dirtyLineIdsRef.current.delete(recordSnapshot.id);
+        setSaveState('saved');
+      } catch (err) {
+        console.error('Auto-save cloud failed:', err);
+        setSaveState('error');
+        showToast('Gagal auto-simpan ke cloud — klik "Simpan Cloud" untuk mencoba lagi.');
+      }
+    }, 1500);
+
+    return () => window.clearTimeout(timer);
+  }, [user, activeRecord, showToast]);
+
   // Update helper that patches the active line cleanly
   const updateActiveRecord = useCallback(
     (updater: (prev: KcaLineRecord) => KcaLineRecord) => {
+      if (!activeLineId) return;
+      dirtyLineIdsRef.current.add(activeLineId);
       setLines((prev) =>
         prev.map((rec) => (rec.id === activeLineId ? updater(rec) : rec))
       );
@@ -203,15 +329,59 @@ function KcaApp() {
     [activeLineId]
   );
 
+  const handleUploadPendingLocal = async () => {
+    if (!user || pendingLocalSync.length === 0) return;
+    setCloudSyncing(true);
+    try {
+      const uploaded: KcaLineRecord[] = [];
+      for (const localRec of pendingLocalSync) {
+        const owned: KcaLineRecord = { ...localRec, ownerId: user.uid };
+        await saveCloudLine(user.uid, owned);
+        uploaded.push(owned);
+        lastSavedHashesRef.current.set(owned.id, JSON.stringify({
+          lineName: owned.lineName,
+          productFamily: owned.productFamily,
+          monthLabel: owned.monthLabel,
+          groupName: owned.groupName,
+          picName: owned.picName,
+          data: owned.data,
+        }));
+      }
+      setLines((prev) => {
+        const existingIds = new Set(prev.map((l) => l.id));
+        const merged = [...prev, ...uploaded.filter((u) => !existingIds.has(u.id))];
+        saveLocalLines(merged);
+        return merged;
+      });
+      setPendingLocalSync([]);
+      showToast(`${uploaded.length} line lokal berhasil diunggah ke Cloud.`);
+    } catch (err) {
+      console.error('Failed uploading local lines:', err);
+      showToast('Gagal mengunggah data lokal ke Cloud.');
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
   const handleSaveCloud = async () => {
     if (!activeRecord) return;
     if (!user) {
-      showToast('Data tersimpan lokal. Masuk dengan Google untuk sinkronisasi cloud.');
+      showToast('Data tersimpan lokal. Masuk Google agar sinkron otomatis ke HP & Laptop.');
       return;
     }
     setSaveState('saving');
     try {
-      await saveCloudLine(user.uid, { ...activeRecord, ownerId: user.uid });
+      const owned = { ...activeRecord, ownerId: user.uid };
+      await saveCloudLine(user.uid, owned);
+      lastSavedHashesRef.current.set(owned.id, JSON.stringify({
+        lineName: owned.lineName,
+        productFamily: owned.productFamily,
+        monthLabel: owned.monthLabel,
+        groupName: owned.groupName,
+        picName: owned.picName,
+        data: owned.data,
+      }));
+      dirtyLineIdsRef.current.delete(owned.id);
       setSaveState('saved');
       showToast(`"${activeRecord.lineName}" tersimpan ke cloud.`);
     } catch (err) {
@@ -247,12 +417,21 @@ function KcaApp() {
     if (user) {
       try {
         await saveCloudLine(user.uid, record);
+        lastSavedHashesRef.current.set(record.id, JSON.stringify({
+          lineName: record.lineName,
+          productFamily: record.productFamily,
+          monthLabel: record.monthLabel,
+          groupName: record.groupName,
+          picName: record.picName,
+          data: record.data,
+        }));
         showToast(`Line "${record.lineName}" dibuat & disimpan ke cloud.`);
       } catch (err) {
         console.error(err);
+        showToast(`Line dibuat lokal, tetapi gagal simpan ke cloud.`);
       }
     } else {
-      showToast(`Line "${record.lineName}" berhasil dibuat.`);
+      showToast(`Line "${record.lineName}" berhasil dibuat (mode lokal).`);
     }
   };
 
@@ -287,8 +466,11 @@ function KcaApp() {
     if (user) {
       try {
         await deleteCloudLine(user.uid, target.id);
+        lastSavedHashesRef.current.delete(target.id);
+        dirtyLineIdsRef.current.delete(target.id);
       } catch (err) {
         console.error(err);
+        showToast('Gagal menghapus dari cloud — coba segarkan halaman.');
       }
     }
     showToast(
@@ -313,8 +495,17 @@ function KcaApp() {
     if (user) {
       try {
         await saveCloudLine(user.uid, copy);
+        lastSavedHashesRef.current.set(copy.id, JSON.stringify({
+          lineName: copy.lineName,
+          productFamily: copy.productFamily,
+          monthLabel: copy.monthLabel,
+          groupName: copy.groupName,
+          picName: copy.picName,
+          data: copy.data,
+        }));
       } catch (err) {
         console.error(err);
+        showToast('Duplikat dibuat lokal, tetapi gagal simpan ke cloud.');
       }
     }
     showToast(`Duplikat "${copy.lineName}" berhasil dibuat.`);
@@ -365,7 +556,7 @@ function KcaApp() {
       await signInWithGoogle();
     } catch (err) {
       console.error('Sign in failed:', err);
-      showToast('Login Google dibatalkan atau gagal.');
+      showToast(formatAuthErrorMessage(err));
     }
   };
 
@@ -373,7 +564,7 @@ function KcaApp() {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(String(reader.result));
         if (parsed && parsed.lineName && parsed.data) {
@@ -382,9 +573,29 @@ function KcaApp() {
             id: sanitizeId(`${parsed.id || parsed.lineName}-${Date.now().toString(36)}`),
             ownerId: user?.uid ?? 'demo',
           });
+          markWorkspaceInitialized(user?.uid ?? 'demo');
           setLines((prev) => [...prev, imported]);
           setActiveLineId(imported.id);
-          showToast(`Import berhasil: ${imported.lineName}`);
+          setActiveSheet('overview');
+          if (user) {
+            try {
+              await saveCloudLine(user.uid, imported);
+              lastSavedHashesRef.current.set(imported.id, JSON.stringify({
+                lineName: imported.lineName,
+                productFamily: imported.productFamily,
+                monthLabel: imported.monthLabel,
+                groupName: imported.groupName,
+                picName: imported.picName,
+                data: imported.data,
+              }));
+              showToast(`Import & sinkron cloud berhasil: ${imported.lineName}`);
+            } catch (err) {
+              console.error(err);
+              showToast(`Import lokal berhasil: ${imported.lineName} (gagal ke cloud).`);
+            }
+          } else {
+            showToast(`Import berhasil (mode lokal): ${imported.lineName}`);
+          }
         } else {
           showToast('Format file JSON KCA tidak valid.');
         }
@@ -603,9 +814,32 @@ function KcaApp() {
         }`}
       >
         <div className="flex h-14 items-center justify-between border-b border-slate-200 px-4 shrink-0">
-          <span className="text-base font-extrabold tracking-tight text-slate-900 whitespace-nowrap">
-            KCA Studio
-          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveLineId('');
+              setSidebarOpen(false);
+            }}
+            className="inline-flex items-center gap-2 text-base font-extrabold tracking-tight text-slate-900 whitespace-nowrap hover:text-sky-700 transition-colors"
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-900 text-white shrink-0" aria-hidden="true">
+              <svg viewBox="0 0 36 36" className="h-4.5 w-4.5" fill="none">
+                <rect x="5" y="20" width="5" height="10" rx="1" fill="#38bdf8" />
+                <rect x="13" y="14" width="5" height="16" rx="1" fill="#f8fafc" />
+                <rect x="21" y="9" width="5" height="21" rx="1" fill="#10b981" />
+                <path
+                  d="M6 15L15 9L24 6"
+                  stroke="#facc15"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+            <span>
+              KCA<span className="text-sky-600">auto</span>
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
@@ -635,17 +869,23 @@ function KcaApp() {
               id="line-select"
               value={activeRecord?.id ?? ''}
               disabled={lines.length === 0}
-              onChange={(e) => setActiveLineId(e.target.value)}
+              onChange={(e) => {
+                setActiveLineId(e.target.value);
+                if (e.target.value) setActiveSheet('overview');
+              }}
               className="min-w-0 flex-1 rounded-md border border-slate-300 bg-slate-50 px-2 py-1.5 text-xs font-semibold text-slate-900 focus:border-sky-600 focus:outline-none disabled:opacity-60"
             >
               {lines.length === 0 ? (
                 <option value="">Belum ada line</option>
               ) : (
-                lines.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.lineName}
-                  </option>
-                ))
+                <>
+                  <option value="">-- Pilih Line --</option>
+                  {lines.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.lineName}
+                    </option>
+                  ))}
+                </>
               )}
             </select>
           </div>
@@ -679,18 +919,37 @@ function KcaApp() {
 
         {/* Standardized 12-Sheet Navigation */}
         <nav className="flex-1 overflow-y-auto p-2 space-y-0.5 kca-scroll" aria-label="Sheet KCA">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveLineId('');
+              setSidebarOpen(false);
+            }}
+            className={`w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 mb-1 text-left text-xs transition-colors ${
+              !activeRecord
+                ? 'bg-slate-900 text-white font-semibold'
+                : 'text-slate-700 hover:bg-slate-100 font-medium'
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Daftar Line</span>
+          </button>
+
+          <div className="my-1.5 border-t border-slate-100" />
+
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const active = item.id === activeSheet;
+            const active = Boolean(activeRecord) && item.id === activeSheet;
             return (
               <button
                 key={item.id}
                 type="button"
+                disabled={!activeRecord}
                 onClick={() => {
                   setActiveSheet(item.id);
                   setSidebarOpen(false);
                 }}
-                className={`w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-xs transition-colors ${
+                className={`w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                   active
                     ? 'bg-slate-900 text-white font-semibold'
                     : 'text-slate-700 hover:bg-slate-100 font-medium'
@@ -780,7 +1039,7 @@ function KcaApp() {
             </button>
             <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0 truncate">
               <span className="font-semibold text-slate-900 truncate">
-                {activeRecord ? activeRecord.lineName : 'Ruang Kerja Kosong'}
+                {activeRecord ? activeRecord.lineName : 'KCAauto'}
               </span>
               {activeRecord ? (
                 <>
@@ -792,59 +1051,89 @@ function KcaApp() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={!activeRecord}
-              onClick={handleSaveCloud}
-              className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-40"
-            >
-              {saveState === 'saved' ? (
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <Save className="h-3.5 w-3.5" />
-              )}
-              {saveState === 'saving'
-                ? 'Menyimpan...'
-                : saveState === 'saved'
-                ? 'Tersimpan'
-                : user
-                ? 'Simpan Cloud'
-                : 'Simpan Lokal'}
-            </button>
+            {user && !activeRecord ? (
+              <button
+                type="button"
+                disabled={cloudSyncing}
+                onClick={() => fetchCloudLines(user.uid, user.displayName || 'Engineer')}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                Segarkan
+              </button>
+            ) : activeRecord ? (
+              <button
+                type="button"
+                onClick={handleSaveCloud}
+                className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                {saveState === 'saved' ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                {saveState === 'saving'
+                  ? 'Menyimpan...'
+                  : saveState === 'saved'
+                  ? 'Tersimpan'
+                  : saveState === 'error'
+                  ? 'Coba Simpan Lagi'
+                  : user
+                  ? 'Simpan Cloud'
+                  : 'Simpan Lokal'}
+              </button>
+            ) : null}
           </div>
         </header>
 
         <main className="flex-1 p-4 lg:p-6 print-full">
           <div className="mx-auto max-w-[1440px]">
-            {!activeRecord ? (
-              <div className="mx-auto my-12 max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center space-y-4">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-600">
-                  <Factory className="h-6 w-6" />
-                </div>
-                <div className="space-y-1">
-                  <h1 className="text-lg font-bold text-slate-900">Belum Ada Line Aktif</h1>
-                  <p className="text-sm text-slate-600">
-                    Seluruh line telah dihapus. Buat line manufaktur baru dari nol atau muat ulang contoh referensi PDF kapan saja.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            {/* Non-destructive prompt when signing in on a device with unsynced local lines */}
+            {user && pendingLocalSync.length > 0 ? (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 no-print">
+                <p className="leading-snug">
+                  Ditemukan <strong>{pendingLocalSync.length} line lokal</strong> di perangkat ini yang belum tersimpan di Cloud ({pendingLocalSync.map((l) => l.lineName).join(', ')}).
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setNewLineOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                    onClick={() => setPendingLocalSync([])}
+                    className="rounded-md border border-amber-300 bg-white px-3 py-1.5 font-medium text-amber-900 hover:bg-amber-100"
                   >
-                    <Plus className="h-4 w-4" />
-                    Buat Line Baru
+                    Abaikan
                   </button>
                   <button
                     type="button"
-                    onClick={handleLoadSampleLine}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    disabled={cloudSyncing}
+                    onClick={handleUploadPendingLocal}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
                   >
-                    Muat Contoh PDF (Tube Assy 3)
+                    <Cloud className="h-3.5 w-3.5" />
+                    Unggah ke Cloud
                   </button>
                 </div>
               </div>
+            ) : null}
+
+            {!activeRecord ? (
+              <HomeScreen
+                lines={lines}
+                user={user}
+                cloudSyncing={cloudSyncing}
+                onOpenLine={(lineId) => {
+                  setActiveLineId(lineId);
+                  setActiveSheet('overview');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onNewLine={() => setNewLineOpen(true)}
+                onImportJson={() => fileInputRef.current?.click()}
+                onLoadSampleLine={handleLoadSampleLine}
+                onDeleteLine={(record) => setDeleteTarget(record)}
+                onSignIn={handleSignIn}
+                onRefreshCloud={() =>
+                  user && fetchCloudLines(user.uid, user.displayName || 'Engineer')
+                }
+              />
             ) : (
               <>
                 {renderActiveSheet()}
