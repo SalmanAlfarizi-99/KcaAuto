@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Authentic KCA PDF Series Colors (used strictly for charts & engineering semantics) */
+  --color-kca-bct: #0ea5e9;
+  --color-kca-bct-dark: #0284c7;
+  --color-kca-downtime: #ec4899;
+  --color-kca-downtime-dark: #db2777;
+  --color-kca-incidental: #f97316;
+  --color-kca-incidental-dark: #ea580c;
+  --color-kca-changeover: #10b981;
+  --color-kca-changeover-dark: #059669;
+  --color-kca-tt: #dc2626;
+  --color-kca-input: #fef9c3;
+  --color-kca-input-border: #fde047;
+}
+
+@layer base {
+  html, body {
+    font-family: var(--font-sans);
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Editable manual input cell matching PDF legend "Bagian yang harus diisi secara manual" */
+.kca-input-cell {
+  background-color: #fefce8;
+  border: 1px solid #eab308;
+  color: #1e293b;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.kca-input-cell:hover {
+  background-color: #fef9c3;
+}
+
+.kca-input-cell:focus {
+  background-color: #ffffff;
+  border-color: #0284c7;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.18);
+}
+
+/* Crisp compact scrollbars for dense engineering tables */
+.kca-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.kca-scroll::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+.kca-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+.kca-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 8mm;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-full {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  .kca-sheet-page {
+    break-inside: avoid;
+    box-shadow: none !important;
+    border-color: #94a3b8 !important;
+  }
+}

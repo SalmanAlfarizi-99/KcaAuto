@@ -1,0 +1,118 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Minimal owner profile metadata stored without PII (email remains in Auth token).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Display name shown in header workspace profile."
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional department or plant name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": ["ownerId", "displayName", "createdAt", "updatedAt"]
+    },
+    "KcaLineRecord": {
+      "title": "KcaLineRecord",
+      "description": "Complete standardized 17-page Kaizen Communication Activity record for one manufacturing line.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID owning this line record."
+        },
+        "lineName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Manufacturing line name (e.g. TUBE ASSY LINE 3)."
+        },
+        "productFamily": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Product category or primary model family."
+        },
+        "monthLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Active KCA period label (e.g. AGUSTUS 2026)."
+        },
+        "groupName": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Shift group identifier (e.g. A, B, C)."
+        },
+        "picName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Leader or engineer PIC name."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "KCA document structure version."
+        },
+        "data": {
+          "type": "object",
+          "description": "Nested map containing all standardized KCA sheets (kanban, dekidaka, swct, layout, refCt, ctConfirm, pitch, kaizenPlan, snapshot, analysis, monitoring, profit)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of line record creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "lineName",
+        "productFamily",
+        "monthLabel",
+        "groupName",
+        "picName",
+        "schemaVersion",
+        "data",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated user workspace metadata (no PII)."
+    },
+    "/users/{userId}/lines/{lineId}": {
+      "schema": { "$ref": "#/entities/KcaLineRecord" },
+      "description": "Owner-isolated KCA manufacturing line documents containing all 17 standardized sheets."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "KCA Studio — Otomatisasi Kaizen Communication Activity",
+  "description": "Sistem fullstack otomatisasi Kaizen Communication Activity (KCA) terstandar untuk seluruh line manufaktur: PI Kanban, Dekidaka, SWCT, Layout Line, CT Referensi, Konfirmasi CT & Yamazumi, Snapshot, Kaizen Plan, Dekidaka Pitch Achievement, Monitoring Bulanan, dan Impact Profit.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
