@@ -156,8 +156,8 @@ export function DekidakaSheet({ record, onUpdateDays }: DekidakaSheetProps) {
                   <tr key={part.id} className="hover:bg-slate-50/60">
                     <td className="border-r border-slate-200 px-3 py-2 text-center font-mono text-slate-500">{idx + 1}</td>
                     <td className="border-r border-slate-300 px-3 py-2">
-                      <div className="font-mono font-semibold text-slate-900">{part.partNo}</div>
-                      <div className="text-[11px] text-slate-500">{part.partName} · CT {part.ctSec}s</div>
+                      <div className="font-mono font-semibold text-slate-900">{part.partNo || 'Belum ada Part No'}</div>
+                      <div className="text-[11px] text-slate-500">{part.partName || 'Isi di 01 PI Kanban'} · CT {part.ctSec}s</div>
                     </td>
                     {dekidakaDays.map((day) => (
                       <React.Fragment key={`${part.id}-${day.dateKey}`}>

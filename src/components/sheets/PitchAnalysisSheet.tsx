@@ -275,9 +275,9 @@ export function PitchAnalysisSheet({ record, onUpdateAnalysis }: PitchAnalysisSh
                       <td key={col} className="border-r last:border-r-0 border-slate-200 p-0.5">
                         <input
                           type="number"
-                          min={1}
+                          min={0}
                           value={pa[col].qtyPcs}
-                          onChange={(e) => handleField(col, 'qtyPcs', Math.max(1, Number(e.target.value) || 1))}
+                          onChange={(e) => handleField(col, 'qtyPcs', Math.max(0, Number(e.target.value) || 0))}
                           aria-label={`Qty ${col}`}
                           className="kca-input-cell w-full rounded px-2 py-1 text-right text-xs font-bold"
                         />
@@ -485,7 +485,7 @@ export function PitchAnalysisSheet({ record, onUpdateAnalysis }: PitchAnalysisSh
                 <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#1e293b', fontWeight: 700 }} />
                 <YAxis
                   tick={{ fontSize: 11, fill: '#64748b' }}
-                  domain={[0, (max: number) => Math.ceil((Math.max(max, computed.before.ttSec) + 15) / 10) * 10]}
+                  domain={[0, (max: number) => Math.ceil((Math.max(max, computed.before.ttSec, 40) + 15) / 10) * 10]}
                   unit="s"
                 />
                 <Tooltip
@@ -496,18 +496,20 @@ export function PitchAnalysisSheet({ record, onUpdateAnalysis }: PitchAnalysisSh
                 <Bar dataKey="ChangeOver" stackId="s" fill="#10b981" name="Change Over" maxBarSize={98} />
                 <Bar dataKey="Incidental" stackId="s" fill="#f97316" name="Incidental Work" maxBarSize={98} />
                 <Bar dataKey="DownTime" stackId="s" fill="#ec4899" name="Down Time" maxBarSize={98} />
-                <ReferenceLine
-                  y={computed.before.ttSec}
-                  stroke="#dc2626"
-                  strokeWidth={2.2}
-                  label={{
-                    value: `TT: ${computed.before.ttSec.toFixed(1)}`,
-                    position: 'insideTopRight',
-                    fill: '#dc2626',
-                    fontSize: 11,
-                    fontWeight: 700,
-                  }}
-                />
+                {computed.before.ttSec > 0 && (
+                  <ReferenceLine
+                    y={computed.before.ttSec}
+                    stroke="#dc2626"
+                    strokeWidth={2.2}
+                    label={{
+                      value: `TT: ${computed.before.ttSec.toFixed(1)}`,
+                      position: 'insideTopRight',
+                      fill: '#dc2626',
+                      fontSize: 11,
+                      fontWeight: 700,
+                    }}
+                  />
+                )}
               </BarChart>
             </ResponsiveContainer>
           </div>

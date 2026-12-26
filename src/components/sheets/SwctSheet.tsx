@@ -117,10 +117,10 @@ export function SwctSheet({ record, onUpdateHeader, onUpdateElements }: SwctShee
           <span className="text-[11px] text-slate-500">Forecast Qty/Month</span>
           <input
             type="number"
-            min={1}
+            min={0}
             value={swctHeader.forecastQtyMonth}
             onChange={(e) =>
-              onUpdateHeader({ ...swctHeader, forecastQtyMonth: Math.max(1, Number(e.target.value) || 1) })
+              onUpdateHeader({ ...swctHeader, forecastQtyMonth: Math.max(0, Number(e.target.value) || 0) })
             }
             className="kca-input-cell mt-1 w-full rounded px-2 py-1 text-right text-xs"
           />

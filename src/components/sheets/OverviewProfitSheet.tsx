@@ -81,14 +81,23 @@ export function OverviewProfitSheet({
     },
   ];
 
-  const decisionLabel =
-    decision.recommendedPath === 'reduce_bottleneck_and_loss'
-      ? 'DP > TT & BCT > TT → Kurangi Bottleneck CT + Loss Time'
-      : decision.recommendedPath === 'reduce_loss_time'
-      ? 'DP > TT & BCT < TT → Kurangi Loss Time'
-      : decision.recommendedPath === 'reduce_mp'
-      ? 'DP < TT & Waiting Panjang → Evaluasi Pengurangan MP'
-      : 'DP < TT → Pertahankan Kondisi Saat Ini';
+  const hasDiagnosisData =
+    outline.taktTimeSec > 0 && analysis.before.dekidakaPitchSec > 0;
+
+  const decisionLabel = !hasDiagnosisData
+    ? 'Lengkapi PI Kanban (01), Konfirmasi CT (06), & Analisa Before (12) untuk diagnosa otomatis'
+    : decision.recommendedPath === 'reduce_bottleneck_and_loss'
+    ? 'DP > TT & BCT > TT → Kurangi Bottleneck CT + Loss Time'
+    : decision.recommendedPath === 'reduce_loss_time'
+    ? 'DP > TT & BCT < TT → Kurangi Loss Time'
+    : decision.recommendedPath === 'reduce_mp'
+    ? 'DP < TT & Waiting Panjang → Evaluasi Pengurangan MP'
+    : 'DP < TT → Pertahankan Kondisi Saat Ini';
+
+  const refPartLabel =
+    refCt.refPart && (refCt.refPart.partName || refCt.refPart.partNo)
+      ? `${refCt.refPart.partName || refCt.refPart.partNo} (${refCt.refCtSec} s)`
+      : 'Belum ada data part';
 
   const workflowSteps: { code: string; label: string; metric: string; target: SheetId }[] = [
     {
@@ -106,13 +115,16 @@ export function OverviewProfitSheet({
     {
       code: '05',
       label: 'Model Referensi CT',
-      metric: `${refCt.refPart?.partName ?? '-'} (${refCt.refCtSec} s)`,
+      metric: refPartLabel,
       target: 'refCt',
     },
     {
       code: '06',
       label: 'Konfirmasi CT & Yamazumi',
-      metric: `BCT ${ctBefore.bctSec.toFixed(1)} → ${ctAfter.bctSec.toFixed(1)} s`,
+      metric:
+        ctBefore.bctSec === 0 && ctAfter.bctSec === 0
+          ? 'Belum ada pengukuran CT'
+          : `BCT ${ctBefore.bctSec.toFixed(1)} → ${ctAfter.bctSec.toFixed(1)} s`,
       target: 'ctConfirm',
     },
     {
@@ -136,7 +148,10 @@ export function OverviewProfitSheet({
     {
       code: '12',
       label: 'Analisa & Achievement',
-      metric: `${analysis.before.dekidakaPitchSec.toFixed(1)} → ${analysis.achievement.dekidakaPitchSec.toFixed(1)} s`,
+      metric:
+        analysis.before.dekidakaPitchSec === 0 && analysis.achievement.dekidakaPitchSec === 0
+          ? 'Belum ada pengukuran'
+          : `${analysis.before.dekidakaPitchSec.toFixed(1)} → ${analysis.achievement.dekidakaPitchSec.toFixed(1)} s`,
       target: 'analysis',
     },
     {
@@ -169,7 +184,9 @@ export function OverviewProfitSheet({
             <span className="text-xs text-slate-500">sec/pcs</span>
           </div>
           <div className="mt-2 text-xs text-slate-600 tabular-nums">
-            {outline.dailyProdQty} pcs/shift · {outline.grandTotalMp} MP
+            {outline.dailyProdQty > 0
+              ? `${outline.dailyProdQty} pcs/shift · ${outline.grandTotalMp} MP`
+              : `Belum ada part di PI Kanban · ${outline.grandTotalMp} MP`}
           </div>
         </div>
 
@@ -181,10 +198,20 @@ export function OverviewProfitSheet({
             </span>
             <span className="text-xs text-slate-500">dari {ctBefore.bctSec.toFixed(2)} s</span>
           </div>
-          <div className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-700">
-            <TrendingDown className="h-3.5 w-3.5" />
-            <span>Turun {analysis.bctReductionPct}% · POS {ctBefore.bottleneckPosNo}</span>
-          </div>
+          {ctBefore.bctSec > 0 && ctAfter.bctSec > 0 ? (
+            <div className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-700">
+              <TrendingDown className="h-3.5 w-3.5" />
+              <span>Turun {analysis.bctReductionPct}% · POS {ctBefore.bottleneckPosNo}</span>
+            </div>
+          ) : ctBefore.bctSec > 0 ? (
+            <div className="mt-2 text-xs text-slate-500">
+              Before POS {ctBefore.bottleneckPosNo} · After belum diisi
+            </div>
+          ) : (
+            <div className="mt-2 text-xs text-slate-500">
+              Menunggu Konfirmasi CT (06)
+            </div>
+          )}
         </div>
 
         <div className="rounded-lg border border-slate-200 bg-white p-4">
@@ -197,23 +224,56 @@ export function OverviewProfitSheet({
               dari {analysis.before.dekidakaPitchSec.toFixed(1)} s
             </span>
           </div>
-          <div className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-700">
-            <TrendingUp className="h-3.5 w-3.5" />
-            <span>
-              +{analysis.achievementImprovementPct}% ({analysis.before.pcsPerHour} →{' '}
-              {analysis.achievement.pcsPerHour} pcs/jam)
-            </span>
-          </div>
+          {analysis.before.dekidakaPitchSec > 0 && analysis.achievement.dekidakaPitchSec > 0 ? (
+            <div className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-700">
+              <TrendingUp className="h-3.5 w-3.5" />
+              <span>
+                +{analysis.achievementImprovementPct}% ({analysis.before.pcsPerHour} →{' '}
+                {analysis.achievement.pcsPerHour} pcs/jam)
+              </span>
+            </div>
+          ) : analysis.before.dekidakaPitchSec > 0 ? (
+            <div className="mt-2 text-xs text-slate-500">
+              Before {analysis.before.pcsPerHour} pcs/jam · Achievement belum diisi
+            </div>
+          ) : (
+            <div className="mt-2 text-xs text-slate-500">
+              Menunggu data Analisa (12)
+            </div>
+          )}
         </div>
 
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-4">
-          <div className="text-xs font-medium text-emerald-800">Estimasi Impact Profit / Tahun</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-900">
+        <div
+          className={`rounded-lg border p-4 ${
+            profit.totalProfitImpactYear > 0
+              ? 'border-emerald-200 bg-emerald-50/60'
+              : 'border-slate-200 bg-white'
+          }`}
+        >
+          <div
+            className={`text-xs font-medium ${
+              profit.totalProfitImpactYear > 0 ? 'text-emerald-800' : 'text-slate-500'
+            }`}
+          >
+            Estimasi Impact Profit / Tahun
+          </div>
+          <div
+            className={`mt-1 font-mono text-2xl font-bold tabular-nums ${
+              profit.totalProfitImpactYear > 0 ? 'text-emerald-900' : 'text-slate-900'
+            }`}
+          >
             {formatCompactCurrency(profit.totalProfitImpactYear, sym)}
           </div>
-          <div className="mt-2 text-xs text-emerald-800 tabular-nums">
-            {formatCompactCurrency(profit.totalProfitImpactMonth, sym)}/bln · Payback{' '}
-            {profit.paybackMonths > 0 ? `${profit.paybackMonths} bln` : '—'}
+          <div
+            className={`mt-2 text-xs tabular-nums ${
+              profit.totalProfitImpactYear > 0 ? 'text-emerald-800' : 'text-slate-500'
+            }`}
+          >
+            {profit.totalProfitImpactYear > 0
+              ? `${formatCompactCurrency(profit.totalProfitImpactMonth, sym)}/bln · Payback ${
+                  profit.paybackMonths > 0 ? `${profit.paybackMonths} bln` : '—'
+                }`
+              : 'Belum ada pengukuran Before & Achievement'}
           </div>
         </div>
       </section>
@@ -246,7 +306,7 @@ export function OverviewProfitSheet({
                 <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#334155', fontWeight: 600 }} />
                 <YAxis
                   tick={{ fontSize: 11, fill: '#64748b' }}
-                  domain={[0, (max: number) => Math.ceil((Math.max(max, outline.taktTimeSec) + 20) / 10) * 10]}
+                  domain={[0, (max: number) => Math.ceil((Math.max(max, outline.taktTimeSec, 40) + 20) / 10) * 10]}
                   unit="s"
                 />
                 <Tooltip
@@ -265,18 +325,20 @@ export function OverviewProfitSheet({
                 <Bar dataKey="ChangeOver" stackId="a" fill="#10b981" name="Change Over" maxBarSize={92} />
                 <Bar dataKey="Incidental" stackId="a" fill="#f97316" name="Incidental Work" maxBarSize={92} />
                 <Bar dataKey="DownTime" stackId="a" fill="#ec4899" name="Down Time" maxBarSize={92} />
-                <ReferenceLine
-                  y={outline.taktTimeSec}
-                  stroke="#dc2626"
-                  strokeWidth={2}
-                  label={{
-                    value: `TT: ${outline.taktTimeSec}`,
-                    position: 'insideTopRight',
-                    fill: '#dc2626',
-                    fontSize: 11,
-                    fontWeight: 700,
-                  }}
-                />
+                {outline.taktTimeSec > 0 && (
+                  <ReferenceLine
+                    y={outline.taktTimeSec}
+                    stroke="#dc2626"
+                    strokeWidth={2}
+                    label={{
+                      value: `TT: ${outline.taktTimeSec}`,
+                      position: 'insideTopRight',
+                      fill: '#dc2626',
+                      fontSize: 11,
+                      fontWeight: 700,
+                    }}
+                  />
+                )}
               </BarChart>
             </ResponsiveContainer>
           </div>

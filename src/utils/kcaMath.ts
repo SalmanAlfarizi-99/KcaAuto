@@ -102,8 +102,8 @@ export function computeKanban(data: KcaLineData): KanbanSummary {
     const partSupCalc = safeDiv(qtyProdDay * (p.partSupplyPcs / 300), pcsBox);
     const partSupply = part.partSupplyOverride !== undefined ? part.partSupplyOverride : partSupCalc;
 
-    // Lot formation (5): G = lotSize/b - 1 (rounded down/integer matching PDF)
-    const lotFormCalc = Math.max(0, Math.round(p.lotSize / pcsBox - 1));
+    // Lot formation (5): G = lotSize/b - 1 (0 when part has no monthly demand)
+    const lotFormCalc = qtyProdDay > 0 ? Math.max(0, Math.round(p.lotSize / pcsBox - 1)) : 0;
     const lotFormation = part.lotFormationOverride !== undefined ? part.lotFormationOverride : lotFormCalc;
 
     // Diff work time (6)
@@ -706,7 +706,6 @@ export function computeLossBreakdown(
   fallbackBctSec: number,
   ttSec: number
 ): LossBreakdownComputed {
-  const qty = Math.max(1, v.qtyPcs);
   const totalDownTimeSec = roundTo(
     v.dtBaratsuki + v.dtDefect + v.dtPartShortage + v.dtChokotei + v.dtBreakdown + v.dtOther,
     1
@@ -718,6 +717,27 @@ export function computeLossBreakdown(
   const changeOverSec = roundTo(v.coDandori, 1);
 
   const bctSec = roundTo(v.bctOverride !== undefined ? v.bctOverride : fallbackBctSec, 2);
+
+  if (v.qtyPcs <= 0) {
+    return {
+      qtyPcs: 0,
+      workingTimeSec: v.workingTimeSec,
+      totalDownTimeSec,
+      totalIncidentalSec,
+      changeOverSec,
+      dekidakaPitchSec: 0,
+      bctSec,
+      ttSec,
+      downTimePerPcs: 0,
+      incidentalPerPcs: 0,
+      changeOverPerPcs: 0,
+      othersPerPcs: 0,
+      pcsPerHour: 0,
+      operatingRatePct: 0,
+    };
+  }
+
+  const qty = v.qtyPcs;
   const dekidakaPitchSec = roundTo(v.workingTimeSec / qty, 2);
   const downTimePerPcs = roundTo(totalDownTimeSec / qty, 2);
   const incidentalPerPcs = roundTo(totalIncidentalSec / qty, 2);
@@ -766,12 +786,12 @@ export function computePitchAnalysis(data: KcaLineData): PitchAnalysisComparison
   const achievement = computeLossBreakdown(data.pitchAnalysis.achievement, ctAfter.bctSec, tt);
 
   const targetImprovementPct =
-    before.dekidakaPitchSec > 0
+    before.dekidakaPitchSec > 0 && target.dekidakaPitchSec > 0
       ? roundTo(((before.dekidakaPitchSec - target.dekidakaPitchSec) / before.dekidakaPitchSec) * 100, 1)
       : 0;
 
   const achievementImprovementPct =
-    before.dekidakaPitchSec > 0
+    before.dekidakaPitchSec > 0 && achievement.dekidakaPitchSec > 0
       ? roundTo(
           ((before.dekidakaPitchSec - achievement.dekidakaPitchSec) / before.dekidakaPitchSec) * 100,
           1
@@ -779,7 +799,9 @@ export function computePitchAnalysis(data: KcaLineData): PitchAnalysisComparison
       : 0;
 
   const bctReductionPct =
-    before.bctSec > 0 ? roundTo(((before.bctSec - achievement.bctSec) / before.bctSec) * 100, 1) : 0;
+    before.bctSec > 0 && achievement.bctSec > 0
+      ? roundTo(((before.bctSec - achievement.bctSec) / before.bctSec) * 100, 1)
+      : 0;
 
   return {
     before,
@@ -949,10 +971,15 @@ export function computeProfitImpact(data: KcaLineData): ProfitImpactSummary {
   const outline = computeLineOutline(data);
   const ps = data.profit;
 
-  const savedSecPerPcs = Math.max(
-    0,
-    roundTo(analysis.before.dekidakaPitchSec - analysis.achievement.dekidakaPitchSec, 2)
-  );
+  const hasBothBeforeAndAch =
+    analysis.before.dekidakaPitchSec > 0 && analysis.achievement.dekidakaPitchSec > 0;
+
+  const savedSecPerPcs = hasBothBeforeAndAch
+    ? Math.max(
+        0,
+        roundTo(analysis.before.dekidakaPitchSec - analysis.achievement.dekidakaPitchSec, 2)
+      )
+    : 0;
   const monthlyQty = outline.monthlyProdQty > 0 ? outline.monthlyProdQty : analysis.before.qtyPcs * outline.workingDays;
   const mpCount = Math.max(1, outline.grandTotalMp || 1);
 
@@ -961,18 +988,15 @@ export function computeProfitImpact(data: KcaLineData): ProfitImpactSummary {
   const overtimeCostSavingMonth = Math.round(savedManHoursMonth * ps.laborRatePerHour);
   const overtimeCostSavingYear = overtimeCostSavingMonth * 12;
 
-  const outputBeforeDay =
-    analysis.before.dekidakaPitchSec > 0
-      ? outline.workingTimeSec / analysis.before.dekidakaPitchSec
-      : 0;
-  const outputAfterDay =
-    analysis.achievement.dekidakaPitchSec > 0
-      ? outline.workingTimeSec / analysis.achievement.dekidakaPitchSec
-      : 0;
-  const extraOutputPcsMonth = Math.max(
-    0,
-    Math.round((outputAfterDay - outputBeforeDay) * outline.workingDays)
-  );
+  const outputBeforeDay = hasBothBeforeAndAch
+    ? outline.workingTimeSec / analysis.before.dekidakaPitchSec
+    : 0;
+  const outputAfterDay = hasBothBeforeAndAch
+    ? outline.workingTimeSec / analysis.achievement.dekidakaPitchSec
+    : 0;
+  const extraOutputPcsMonth = hasBothBeforeAndAch
+    ? Math.max(0, Math.round((outputAfterDay - outputBeforeDay) * outline.workingDays))
+    : 0;
   const extraMarginMonth = Math.round(extraOutputPcsMonth * ps.marginPerPcs);
   const extraMarginYear = extraMarginMonth * 12;
 

@@ -61,8 +61,8 @@ export function RefCtSheet({ record }: RefCtSheetProps) {
                   className={r.isReference ? 'bg-lime-100/80 font-semibold text-slate-900' : 'hover:bg-slate-50'}
                 >
                   <td className="border-r border-slate-200 px-3 py-2.5 text-center font-mono text-slate-600">{idx + 1}</td>
-                  <td className="border-r border-slate-200 px-3 py-2.5 font-mono">{r.part.partNo}</td>
-                  <td className="border-r border-slate-200 px-3 py-2.5">{r.part.partName}</td>
+                  <td className="border-r border-slate-200 px-3 py-2.5 font-mono">{r.part.partNo || '—'}</td>
+                  <td className="border-r border-slate-200 px-3 py-2.5">{r.part.partName || 'Belum diisi'}</td>
                   <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums">{r.part.ctSec.toFixed(1)}</td>
                   <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums">{r.part.qtyProdMonth.toLocaleString('id-ID')}</td>
                   <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono tabular-nums">{r.axB.toLocaleString('id-ID')}</td>

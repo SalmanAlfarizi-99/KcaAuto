@@ -242,3 +242,58 @@ test('createBlankLineRecord propagates In-Line, Off-Line, and Leader MP accurate
   assert.equal(outline.grandTotalMp, 4.49);
   assert.equal(blank.data.monitoring.days[0].mp, 4.49);
 });
+
+test('Blank line starts with zero dummy KPIs, zero Dekidaka Pitch, and zero Profit Impact', () => {
+  const blank = createBlankLineRecord({
+    id: 'clean-zero-line',
+    ownerId: 'demo',
+    lineName: 'TUBE ASSY CLEAN',
+    productFamily: 'Tube',
+    monthLabel: 'DESEMBER 2026',
+    groupName: 'A',
+    picName: 'Salman',
+    workingDays: 20,
+    netWorkingSec: 28200,
+    mpCount: 3,
+    offLineMp: 0,
+    leaderMp: 0.5,
+    posCount: 3,
+  });
+
+  const outline = computeLineOutline(blank.data);
+  const kanban = computeKanban(blank.data);
+  const pa = computePitchAnalysis(blank.data);
+  const profit = computeProfitImpact(blank.data);
+  const mon = computeMonitoring(blank.data);
+
+  assert.equal(outline.monthlyProdQty, 0);
+  assert.equal(outline.taktTimeSec, 0);
+  assert.equal(kanban.totalQtyKanban, 0);
+  assert.equal(kanban.totalPcs, 0);
+  assert.equal(kanban.ctKajuheikiSec, 0);
+  assert.equal(pa.before.dekidakaPitchSec, 0);
+  assert.equal(pa.target.dekidakaPitchSec, 0);
+  assert.equal(pa.achievement.dekidakaPitchSec, 0);
+  assert.equal(pa.targetImprovementPct, 0);
+  assert.equal(pa.achievementImprovementPct, 0);
+  assert.equal(pa.bctReductionPct, 0);
+  assert.equal(profit.savedSecPerPcs, 0);
+  assert.equal(profit.extraOutputPcsMonth, 0);
+  assert.equal(profit.totalProfitImpactMonth, 0);
+  assert.equal(profit.totalProfitImpactYear, 0);
+  assert.equal(profit.roiPct, 0);
+  assert.equal(mon.avgPitchBefore, 0);
+  assert.equal(mon.avgPitchProgress, 0);
+
+  // Filling only Before must NOT create fake 100% savings or fake profit when Achievement is still 0
+  blank.data.pitchAnalysis.before.qtyPcs = 150;
+  blank.data.pitchAnalysis.before.bctOverride = 120;
+  const paBeforeOnly = computePitchAnalysis(blank.data);
+  const profitBeforeOnly = computeProfitImpact(blank.data);
+  assert.ok(paBeforeOnly.before.dekidakaPitchSec > 0);
+  assert.equal(paBeforeOnly.achievement.dekidakaPitchSec, 0);
+  assert.equal(paBeforeOnly.achievementImprovementPct, 0);
+  assert.equal(profitBeforeOnly.savedSecPerPcs, 0);
+  assert.equal(profitBeforeOnly.totalProfitImpactYear, 0);
+});
+

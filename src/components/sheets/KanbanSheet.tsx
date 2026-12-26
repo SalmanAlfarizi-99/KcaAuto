@@ -301,6 +301,7 @@ export function KanbanSheet({
                     <input
                       type="text"
                       value={row.part.partNo}
+                      placeholder="Part No..."
                       onChange={(e) => handlePartChange(row.part.id, 'partNo', e.target.value)}
                       className="kca-input-cell w-full rounded px-1.5 py-1 text-xs text-left"
                     />
@@ -309,6 +310,7 @@ export function KanbanSheet({
                     <input
                       type="text"
                       value={row.part.partName}
+                      placeholder="Nama Model..."
                       onChange={(e) => handlePartChange(row.part.id, 'partName', e.target.value)}
                       className="kca-input-cell w-full rounded px-1.5 py-1 text-xs text-left"
                     />

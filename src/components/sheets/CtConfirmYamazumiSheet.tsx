@@ -148,7 +148,7 @@ export function CtConfirmYamazumiSheet({
             YAMAZUMI CHART {phase === 'after' ? 'AFTER KCA' : ''}
           </div>
           <div className="text-xs font-medium text-slate-600">
-            KONFIRMASI CT {record.lineName} · MODEL : {sheet.modelName}
+            KONFIRMASI CT {record.lineName} · MODEL : {sheet.modelName || '—'}
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-center gap-5 text-xs text-slate-600">
             <span className="inline-flex items-center gap-1.5">
@@ -281,7 +281,7 @@ export function CtConfirmYamazumiSheet({
             })}
 
             {/* Bold Crimson Takt Time Line */}
-            {outline.taktTimeSec >= yMin && outline.taktTimeSec <= yMax ? (
+            {outline.taktTimeSec > 0 && outline.taktTimeSec >= yMin && outline.taktTimeSec <= yMax ? (
               <g>
                 <line x1={padL} y1={ttY} x2={svgW - padR} y2={ttY} stroke="#dc2626" strokeWidth={2.2} />
                 <rect x={svgW - padR + 4} y={ttY - 11} width={68} height={22} rx={3} fill="#fecdd3" stroke="#dc2626" strokeWidth={1} />

@@ -57,7 +57,7 @@ export function SnapshotSheet({
 }: SnapshotSheetProps) {
   const snap = record.data.snapshot;
   const ctBefore = computeCtConfirmation(record.data.ctBefore.positions);
-  const bctBaseline = ctBefore.bctSec > 0 ? ctBefore.bctSec : 114.5;
+  const bctBaseline = ctBefore.bctSec > 0 ? ctBefore.bctSec : snap.ctStandard > 0 ? snap.ctStandard : 0;
   const summary = computeSnapshotSummary(snap.cycles, bctBaseline);
 
   // Built-in Live Shop-Floor Stopwatch
@@ -311,7 +311,8 @@ export function SnapshotSheet({
               Graf Snapshot Observation {snap.posLabel} ({record.lineName})
             </h2>
             <p className="text-xs text-slate-500">
-              {summary.totalCycles} cycle · Total durasi {(summary.totalTimeSec / 60).toFixed(1)} menit · Garis BCT {bctBaseline.toFixed(1)} s
+              {summary.totalCycles} cycle · Total durasi {(summary.totalTimeSec / 60).toFixed(1)} menit ·{' '}
+              {bctBaseline > 0 ? `Garis BCT ${bctBaseline.toFixed(1)} s` : 'BCT belum diukur di Sheet 06'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
@@ -345,13 +346,15 @@ export function SnapshotSheet({
                   <Cell key={`cell-${entry.cycleNo}`} fill={CATEGORY_COLOR[entry.category]} />
                 ))}
               </Bar>
-              <ReferenceLine
-                y={bctBaseline}
-                stroke="#0f172a"
-                strokeWidth={1.6}
-                strokeDasharray="4 3"
-                label={{ value: `BCT ${bctBaseline.toFixed(1)} s`, position: 'insideTopLeft', dy: -16, fill: '#0f172a', fontSize: 10.5, fontWeight: 700 }}
-              />
+              {bctBaseline > 0 && (
+                <ReferenceLine
+                  y={bctBaseline}
+                  stroke="#0f172a"
+                  strokeWidth={1.6}
+                  strokeDasharray="4 3"
+                  label={{ value: `BCT ${bctBaseline.toFixed(1)} s`, position: 'insideTopLeft', dy: -16, fill: '#0f172a', fontSize: 10.5, fontWeight: 700 }}
+                />
+              )}
             </BarChart>
           </ResponsiveContainer>
         </div>

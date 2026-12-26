@@ -137,19 +137,21 @@ export function DekidakaPitchSheet({ record }: DekidakaPitchSheetProps) {
               <BarChart data={chartData} margin={{ top: 20, right: 24, left: 4, bottom: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#334155', fontWeight: 600 }} />
-                <YAxis tick={{ fontSize: 11, fill: '#64748b' }} domain={[0, (max: number) => Math.ceil((Math.max(max, pitch.taktTimeSec) + 20) / 20) * 20]} unit="s" />
+                <YAxis tick={{ fontSize: 11, fill: '#64748b' }} domain={[0, (max: number) => Math.ceil((Math.max(max, pitch.taktTimeSec, 40) + 20) / 20) * 20]} unit="s" />
                 <Tooltip
                   formatter={(v: unknown, name: unknown) => [`${Number(v).toFixed(1)} sec`, String(name)]}
                   contentStyle={{ borderRadius: '6px', borderColor: '#cbd5e1', fontSize: '12px', fontFamily: 'JetBrains Mono, monospace' }}
                 />
                 <Bar dataKey="BCT" stackId="p" fill="#0ea5e9" name="BCT" maxBarSize={76} />
                 <Bar dataKey="LossTime" stackId="p" fill="#ec4899" name="Loss Time" maxBarSize={76} />
-                <ReferenceLine
-                  y={pitch.taktTimeSec}
-                  stroke="#dc2626"
-                  strokeWidth={2}
-                  label={{ value: `TT: ${pitch.taktTimeSec.toFixed(1)}`, position: 'insideTopRight', fill: '#dc2626', fontWeight: 700, fontSize: 11 }}
-                />
+                {pitch.taktTimeSec > 0 && (
+                  <ReferenceLine
+                    y={pitch.taktTimeSec}
+                    stroke="#dc2626"
+                    strokeWidth={2}
+                    label={{ value: `TT: ${pitch.taktTimeSec.toFixed(1)}`, position: 'insideTopRight', fill: '#dc2626', fontWeight: 700, fontSize: 11 }}
+                  />
+                )}
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -189,7 +191,7 @@ export function DekidakaPitchSheet({ record }: DekidakaPitchSheetProps) {
                 <tr key={pr.part.id} className="hover:bg-slate-50">
                   <td className="border-r border-slate-200 px-2 py-1.5 text-center text-slate-500">{idx + 1}</td>
                   <td className="border-r border-slate-200 px-3 py-1.5 font-sans font-medium text-slate-900">
-                    <span className="font-mono">{pr.part.partNo}</span> · {pr.part.partName}
+                    <span className="font-mono">{pr.part.partNo || '—'}</span> · {pr.part.partName || 'Belum diisi'}
                   </td>
                   <td className="border-r border-slate-200 px-2 py-1.5 text-right">{pr.part.ctSec.toFixed(1)}</td>
                   <td className="border-r border-slate-300 px-2 py-1.5 text-right font-semibold">{pr.ratioCt.toFixed(2)}</td>
