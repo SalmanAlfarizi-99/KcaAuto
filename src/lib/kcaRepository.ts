@@ -151,7 +151,7 @@ export async function saveCloudLine(uid: string, record: KcaLineRecord): Promise
   const cleanPayload = {
     lineName: clampStr(record.lineName, 120, 'LINE BARU'),
     productFamily: clampStr(record.productFamily, 120, ''),
-    monthLabel: clampStr(record.monthLabel, 40, 'AGUSTUS 2026'),
+    monthLabel: clampStr(record.monthLabel, 40, ''),
     groupName: clampStr(record.groupName, 20, 'A'),
     picName: clampStr(record.picName, 100, ''),
     schemaVersion: 1,

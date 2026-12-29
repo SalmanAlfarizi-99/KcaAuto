@@ -44,19 +44,34 @@ export function DekidakaSheet({ record, onUpdateDays }: DekidakaSheetProps) {
     );
   };
 
+  const handleOperatingMinChange = (dateKey: string, shift: 'A' | 'B', minutes: number) => {
+    const safeMin = Math.max(0, Math.round(minutes));
+    onUpdateDays(
+      dekidakaDays.map((d) => {
+        if (d.dateKey !== dateKey) return d;
+        if (shift === 'A') {
+          return { ...d, operatingMinA: safeMin };
+        }
+        return { ...d, operatingMinB: safeMin };
+      })
+    );
+  };
+
   const handleAddDay = () => {
     const nextNum = dekidakaDays.length + 1;
     const label = newDateLabel.trim().toUpperCase() || `HARI ${nextNum}`;
     const shortLabel = label.length > 10 ? label.slice(0, 10) : label;
+    const defaultMin = Math.max(60, Math.round(record.data.kanbanParams.netWorkingSec / 60) || 470);
+    const estHours = defaultMin === 470 || defaultMin === 480 ? 8 : Number((defaultMin / 60).toFixed(1));
     onUpdateDays([
       ...dekidakaDays,
       {
         dateKey: `day-${Date.now()}`,
         label,
         shortLabel,
-        workHourA: 8,
+        workHourA: estHours,
         workHourB: 0,
-        operatingMinA: 470,
+        operatingMinA: defaultMin,
         operatingMinB: 0,
         shiftA: {},
         shiftB: {},
@@ -95,7 +110,7 @@ export function DekidakaSheet({ record, onUpdateDays }: DekidakaSheetProps) {
               type="text"
               value={newDateLabel}
               onChange={(e) => setNewDateLabel(e.target.value)}
-              placeholder="Mis. 8 AGUSTUS 2026"
+              placeholder="Mis. 1 DESEMBER 2026"
               aria-label="Label tanggal baru"
               className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none w-40"
             />
@@ -250,13 +265,56 @@ export function DekidakaSheet({ record, onUpdateDays }: DekidakaSheetProps) {
                   {dekidakaDays.reduce((s, d) => s + d.workHourA + d.workHourB, 0).toFixed(1)} jam
                 </td>
               </tr>
+              <tr className="border-t border-slate-300 bg-sky-50/70 font-semibold text-slate-900">
+                <td colSpan={2} className="border-r border-slate-300 px-3 py-2 text-right">NET WORKING (Mnt)</td>
+                {dekidakaDays.map((day) => {
+                  const minA = day.operatingMinA > 0 ? day.operatingMinA : day.workHourA > 0 ? Math.round(day.workHourA * 60 - 10) : 0;
+                  const minB = day.operatingMinB > 0 ? day.operatingMinB : day.workHourB > 0 ? Math.round(day.workHourB * 60 - 10) : 0;
+                  return (
+                    <React.Fragment key={`om-${day.dateKey}`}>
+                      <td className="border-r border-slate-200 p-1">
+                        <input
+                          type="number"
+                          min={0}
+                          max={1440}
+                          step={5}
+                          value={minA}
+                          onChange={(e) => handleOperatingMinChange(day.dateKey, 'A', Number(e.target.value) || 0)}
+                          aria-label={`${day.shortLabel} Shift A Net Working Menit`}
+                          className="kca-input-cell w-full rounded px-2 py-1 text-right text-xs font-bold"
+                        />
+                      </td>
+                      <td className="border-r border-slate-300 p-1">
+                        <input
+                          type="number"
+                          min={0}
+                          max={1440}
+                          step={5}
+                          value={minB || ''}
+                          placeholder="—"
+                          onChange={(e) => handleOperatingMinChange(day.dateKey, 'B', Number(e.target.value) || 0)}
+                          aria-label={`${day.shortLabel} Shift B Net Working Menit`}
+                          className="w-full rounded border border-sky-200 bg-white/80 px-2 py-1 text-right font-mono text-xs tabular-nums focus:border-sky-600 focus:outline-none"
+                        />
+                      </td>
+                    </React.Fragment>
+                  );
+                })}
+                <td className="px-3 py-2 text-right font-mono text-xs text-slate-600">
+                  {dekidakaDays.reduce((s, d) => {
+                    const mA = d.operatingMinA > 0 ? d.operatingMinA : d.workHourA > 0 ? Math.round(d.workHourA * 60 - 10) : 0;
+                    const mB = d.operatingMinB > 0 ? d.operatingMinB : d.workHourB > 0 ? Math.round(d.workHourB * 60 - 10) : 0;
+                    return s + mA + mB;
+                  }, 0).toLocaleString('id-ID')} mnt
+                </td>
+              </tr>
             </tfoot>
           </table>
         </div>
       </div>
 
       <p className="text-xs text-slate-500">
-        Catatan: Setiap perubahan <strong>Work Hour</strong> otomatis menghitung menit efektif (contoh: 8 jam = 470 menit, 9.5 jam = 560 menit) untuk digunakan langsung di Sheet 5 (Dekidaka Pitch Before Improvement).
+        Standar 1 shift = 8 jam (480 menit) dikurangi 10 menit briefing/3S menjadi <strong>470 menit</strong>. Ubah langsung kolom <strong>Net Working (Mnt)</strong> di atas (mis. 480) bila line berjalan penuh tanpa potongan, otomatis terhubung ke Halaman 7 (Dekidaka Pitch).
       </p>
     </div>
   );

@@ -14,7 +14,9 @@ import {
   computeProfitImpact,
   computeRefCt,
   computeSnapshotSummary,
+  formatRefModelLabel,
   hasKanbanOverrides,
+  resequenceSwctByPos,
   suggestSnapshotCategory,
   syncDekidakaToMonitoring,
 } from './kcaMath';
@@ -296,4 +298,55 @@ test('Blank line starts with zero dummy KPIs, zero Dekidaka Pitch, and zero Prof
   assert.equal(profitBeforeOnly.savedSecPerPcs, 0);
   assert.equal(profitBeforeOnly.totalProfitImpactYear, 0);
 });
+
+test('resequenceSwctByPos resets element sequence to 1 per POS/OP and formatRefModelLabel formats Reference CT model', () => {
+  const elements = [
+    { id: '1', associate: 1, sequence: 4, workName: 'Langkah A', ht: 5, mt: 0, wt: 1 },
+    { id: '2', associate: 1, sequence: 9, workName: 'Langkah B', ht: 4, mt: 0, wt: 0 },
+    { id: '3', associate: 2, sequence: 10, workName: 'Langkah C', ht: 8, mt: 0, wt: 2 },
+    { id: '4', associate: 2, sequence: 11, workName: 'Langkah D', ht: 6, mt: 0, wt: 1 },
+  ];
+  const reseq = resequenceSwctByPos(elements);
+  assert.deepEqual(
+    reseq.map((r) => [r.associate, r.sequence]),
+    [
+      [1, 1],
+      [1, 2],
+      [2, 1],
+      [2, 2],
+    ]
+  );
+
+  const seed = createTubeAssyLine3Seed();
+  const ref = computeRefCt(seed.data.parts);
+  assert.equal(formatRefModelLabel(ref.refPart), '4L45W (JK446390-11100M)');
+  assert.equal(formatRefModelLabel(null), '');
+});
+
+test('Single-model line keeps Dekidaka Hal 2 Qty equal to Hal 7 Qty Adj even without monthly forecast', () => {
+  const blank = createBlankLineRecord({
+    id: 'single-model',
+    ownerId: 'demo',
+    lineName: 'SINGLE MODEL LINE',
+    productFamily: 'Bracket',
+    monthLabel: 'DESEMBER 2026',
+    groupName: 'A',
+    picName: 'User',
+    workingDays: 20,
+    netWorkingSec: 28800,
+    mpCount: 2,
+    posCount: 2,
+  });
+  blank.data.parts[0].partNo = 'PART-001';
+  blank.data.parts[0].partName = 'SINGLE MODEL';
+  blank.data.parts[0].ctSec = 80;
+  blank.data.dekidakaDays[0].shiftA['p-1'] = 240;
+
+  const pitch = computeDekidakaPitch(blank.data);
+  assert.equal(pitch.refCtSec, 80);
+  assert.equal(pitch.entries[0].qtyOriTotal, 240);
+  assert.equal(pitch.entries[0].qtyAdjRounded, 240);
+  assert.equal(pitch.entries[0].workingMin, 480);
+});
+
 

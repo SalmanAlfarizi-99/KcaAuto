@@ -705,7 +705,7 @@ export function createBlankLineRecord(params: {
     ownerId: params.ownerId,
     lineName: params.lineName.trim().toUpperCase(),
     productFamily: params.productFamily.trim() || 'General Manufacturing',
-    monthLabel: params.monthLabel.trim().toUpperCase() || 'AGUSTUS 2026',
+    monthLabel: params.monthLabel.trim().toUpperCase(),
     groupName: params.groupName.trim() || 'A',
     picName: params.picName.trim() || 'Leader / Engineer',
     schemaVersion: 1,
@@ -770,7 +770,17 @@ export function createBlankLineRecord(params: {
         actualTaktTimeSec: 0,
         stdWipCount: 0,
       },
-      swctElements: [],
+      swctElements: [
+        {
+          id: 'sw-1',
+          associate: 1,
+          sequence: 1,
+          workName: '',
+          ht: 0,
+          mt: 0,
+          wt: 0,
+        },
+      ],
       layout: {
         layoutDate: today,
         inLineShift1: inLine,

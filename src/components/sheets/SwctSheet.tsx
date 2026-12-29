@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { KcaLineRecord, SwctElement, SwctHeader } from '../../types/kca';
-import { computeSwct } from '../../utils/kcaMath';
+import { computeSwct, resequenceSwctByPos } from '../../utils/kcaMath';
 import { downloadCsv } from '../../lib/kcaRepository';
 import { SheetHeader } from '../ui/SheetHeader';
 
@@ -32,36 +32,70 @@ export function SwctSheet({ record, onUpdateHeader, onUpdateElements }: SwctShee
   const ticks: number[] = [];
   for (let t = 0; t <= chartMax; t += 20) ticks.push(t);
 
+  const tbodyRef = useRef<HTMLTableSectionElement>(null);
+
+  const focusRowField = (rowIdx: number, col: 'op' | 'work') => {
+    window.requestAnimationFrame(() => {
+      const target = tbodyRef.current?.querySelector<HTMLInputElement>(
+        `tr[data-swct-idx="${rowIdx}"] input[data-swct-col="${col}"]`
+      );
+      target?.focus();
+    });
+  };
+
+  const makeBlankElement = (associate: number): SwctElement => ({
+    id: `sw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    associate: Math.max(1, associate),
+    sequence: 1,
+    workName: '',
+    ht: 0,
+    mt: 0,
+    wt: 0,
+  });
+
   const handleElementChange = (
     id: string,
     field: keyof SwctElement,
     value: string | number
   ) => {
-    onUpdateElements(
-      swctElements.map((el) => (el.id === id ? { ...el, [field]: value } : el))
-    );
+    const updated = swctElements.map((el) => (el.id === id ? { ...el, [field]: value } : el));
+    onUpdateElements(field === 'associate' ? resequenceSwctByPos(updated) : updated);
+  };
+
+  const handleInsertAfter = (idx: number) => {
+    const targetAssoc = swctElements[idx]?.associate ?? 1;
+    const inserted = [
+      ...swctElements.slice(0, idx + 1),
+      makeBlankElement(targetAssoc),
+      ...swctElements.slice(idx + 1),
+    ];
+    onUpdateElements(resequenceSwctByPos(inserted));
+    focusRowField(idx + 1, 'work');
   };
 
   const handleAddElement = () => {
     const lastAssoc = swctElements[swctElements.length - 1]?.associate ?? 1;
-    const seq =
-      swctElements.filter((e) => e.associate === lastAssoc).length + 1;
-    onUpdateElements([
-      ...swctElements,
-      {
-        id: `sw-${Date.now()}`,
-        associate: lastAssoc,
-        sequence: seq,
-        workName: 'Elemen kerja baru',
-        ht: 4.0,
-        mt: 0,
-        wt: 0,
-      },
-    ]);
+    const next = resequenceSwctByPos([...swctElements, makeBlankElement(lastAssoc)]);
+    onUpdateElements(next);
+    focusRowField(swctElements.length, 'op');
   };
 
+  const addElementRef = useRef(handleAddElement);
+  addElementRef.current = handleAddElement;
+
+  useEffect(() => {
+    const tbody = tbodyRef.current;
+    if (!tbody) return;
+    const onAppend = (e: Event) => {
+      e.preventDefault();
+      addElementRef.current();
+    };
+    tbody.addEventListener('kca-enter-append', onAppend);
+    return () => tbody.removeEventListener('kca-enter-append', onAppend);
+  }, []);
+
   const handleDeleteElement = (id: string) => {
-    onUpdateElements(swctElements.filter((el) => el.id !== id));
+    onUpdateElements(resequenceSwctByPos(swctElements.filter((el) => el.id !== id)));
   };
 
   const handleExportCsv = () => {
@@ -208,10 +242,10 @@ export function SwctSheet({ record, onUpdateHeader, onUpdateElements }: SwctShee
                     ))}
                   </div>
                 </th>
-                <th className="w-8 no-print"></th>
+                <th className="w-14 no-print"></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody ref={tbodyRef} className="divide-y divide-slate-200">
               {summary.rows.map((row, idx) => {
                 const prevAssoc = idx > 0 ? summary.rows[idx - 1].associate : row.associate;
                 const isNewAssoc = idx > 0 && row.associate !== prevAssoc;
@@ -223,6 +257,7 @@ export function SwctSheet({ record, onUpdateHeader, onUpdateElements }: SwctShee
                 return (
                   <tr
                     key={row.id}
+                    data-swct-idx={idx}
                     className={`${isNewAssoc ? 'border-t-2 border-slate-400' : ''} hover:bg-slate-50/70`}
                   >
                     <td className="border-r border-slate-200 p-0.5 text-center">
@@ -230,10 +265,14 @@ export function SwctSheet({ record, onUpdateHeader, onUpdateElements }: SwctShee
                         type="number"
                         min={1}
                         max={20}
+                        data-swct-col="op"
                         value={row.associate}
-                        onChange={(e) =>
-                          handleElementChange(row.id, 'associate', Math.max(1, Number(e.target.value) || 1))
-                        }
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value);
+                          if (parsed >= 1) {
+                            handleElementChange(row.id, 'associate', Math.min(20, Math.round(parsed)));
+                          }
+                        }}
                         className="w-full rounded px-1 py-0.5 text-center font-mono text-[11px] font-semibold focus:bg-yellow-50 focus:outline-none"
                       />
                     </td>
@@ -251,7 +290,9 @@ export function SwctSheet({ record, onUpdateHeader, onUpdateElements }: SwctShee
                     <td className="border-r border-slate-200 p-0.5">
                       <input
                         type="text"
+                        data-swct-col="work"
                         value={row.workName}
+                        placeholder="Elemen kerja..."
                         onChange={(e) => handleElementChange(row.id, 'workName', e.target.value)}
                         className="w-full rounded px-1.5 py-0.5 text-[11px] text-slate-800 focus:bg-yellow-50 focus:outline-none"
                       />
@@ -281,6 +322,7 @@ export function SwctSheet({ record, onUpdateHeader, onUpdateElements }: SwctShee
                         type="number"
                         min={0}
                         step={0.1}
+                        data-kca-enter-append={idx === summary.rows.length - 1 ? 'true' : undefined}
                         value={row.wt}
                         onChange={(e) => handleElementChange(row.id, 'wt', Math.max(0, Number(e.target.value) || 0))}
                         className="w-full rounded px-1 py-0.5 text-right font-mono text-[11px] tabular-nums text-amber-700 focus:bg-yellow-50 focus:outline-none"
@@ -304,7 +346,9 @@ export function SwctSheet({ record, onUpdateHeader, onUpdateElements }: SwctShee
                           />
                         ))}
                         {/* Takt Time Vertical Line */}
-                        <line x1={ttX} y1={0} x2={ttX} y2={24} stroke="#dc2626" strokeWidth={1.6} />
+                        {summary.taktTimeSec > 0 ? (
+                          <line x1={ttX} y1={0} x2={ttX} y2={24} stroke="#dc2626" strokeWidth={1.6} />
+                        ) : null}
                         {/* Manual Bar (H.T) */}
                         {row.ht > 0 ? (
                           <line
@@ -343,14 +387,25 @@ export function SwctSheet({ record, onUpdateHeader, onUpdateElements }: SwctShee
                       </svg>
                     </td>
                     <td className="px-1 text-center no-print">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteElement(row.id)}
-                        aria-label={`Hapus elemen ${row.workName}`}
-                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
+                      <div className="inline-flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleInsertAfter(idx)}
+                          title="Sisipkan baris di bawah"
+                          aria-label={`Sisipkan baris setelah urutan ${row.sequence}`}
+                          className="rounded p-1 text-slate-400 hover:bg-sky-50 hover:text-sky-700"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteElement(row.id)}
+                          aria-label={`Hapus elemen ${row.workName}`}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );

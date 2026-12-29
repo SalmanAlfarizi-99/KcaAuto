@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Calculator, Plus, Trash2 } from 'lucide-react';
 import type { KcaLineRecord, KanbanDiagramConfig, KanbanParams, KanbanPartRow } from '../../types/kca';
 import { clearKanbanOverrides, computeKanban, hasKanbanOverrides } from '../../utils/kcaMath';
@@ -29,6 +29,28 @@ export function KanbanSheet({
   const usingOverrides = hasKanbanOverrides(data.parts);
   const [overrideNotice, setOverrideNotice] = useState<string>('');
 
+  const tbodyRef = useRef<HTMLTableSectionElement>(null);
+
+  const focusPartRow = (rowIdx: number) => {
+    window.requestAnimationFrame(() => {
+      const target = tbodyRef.current?.querySelector<HTMLInputElement>(
+        `tr[data-part-idx="${rowIdx}"] input[data-part-col="partNo"]`
+      );
+      target?.focus();
+    });
+  };
+
+  const makeBlankPart = (): KanbanPartRow => ({
+    id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    partNo: '',
+    partName: '',
+    qtyProdMonth: 0,
+    pcsPerKanban: 10,
+    ctSec: 0,
+    colomStore: 0,
+    actualKanban: 0,
+  });
+
   const handleParamChange = (key: keyof KanbanParams, val: number) => {
     onUpdateParams({ ...p, [key]: val });
   };
@@ -39,22 +61,34 @@ export function KanbanSheet({
     );
   };
 
-  const handleAddPart = () => {
-    const nextIdx = data.parts.length + 1;
-    onUpdateParts([
-      ...data.parts,
-      {
-        id: `p-${Date.now()}`,
-        partNo: `PART-NEW-${nextIdx}`,
-        partName: 'MODEL',
-        qtyProdMonth: 500,
-        pcsPerKanban: 10,
-        ctSec: 90,
-        colomStore: 1,
-        actualKanban: 0,
-      },
-    ]);
+  const handleInsertPartAfter = (idx: number) => {
+    const next = [
+      ...data.parts.slice(0, idx + 1),
+      makeBlankPart(),
+      ...data.parts.slice(idx + 1),
+    ];
+    onUpdateParts(next);
+    focusPartRow(idx + 1);
   };
+
+  const handleAddPart = () => {
+    onUpdateParts([...data.parts, makeBlankPart()]);
+    focusPartRow(data.parts.length);
+  };
+
+  const addPartRef = useRef(handleAddPart);
+  addPartRef.current = handleAddPart;
+
+  useEffect(() => {
+    const tbody = tbodyRef.current;
+    if (!tbody) return;
+    const onAppend = (e: Event) => {
+      e.preventDefault();
+      addPartRef.current();
+    };
+    tbody.addEventListener('kca-enter-append', onAppend);
+    return () => tbody.removeEventListener('kca-enter-append', onAppend);
+  }, []);
 
   const handleDeletePart = (id: string) => {
     if (data.parts.length <= 1) return;
@@ -163,7 +197,7 @@ export function KanbanSheet({
               value={record.monthLabel}
               onChange={(e) => onUpdateMonthLabel?.(e.target.value)}
               readOnly={!onUpdateMonthLabel}
-              placeholder="AGUSTUS 2026"
+              placeholder="BULAN TAHUN"
               className="kca-input-cell mt-1 w-full rounded px-2 py-1 text-left text-xs font-mono text-slate-800"
             />
           </label>
@@ -280,7 +314,7 @@ export function KanbanSheet({
                 <th rowSpan={2} className="border-r border-slate-200 px-2 py-2 text-right w-20">Net WH<br /><span className="font-normal text-[10px]">(sec)</span></th>
                 <th rowSpan={2} className="border-r border-slate-200 px-2 py-2 text-right w-18">Actual<br />Kbn</th>
                 <th rowSpan={2} className="border-r border-slate-200 px-2 py-2 text-right w-14">Diff</th>
-                <th rowSpan={2} className="px-2 py-2 w-8 no-print"></th>
+                <th rowSpan={2} className="px-2 py-2 w-14 no-print"></th>
               </tr>
               <tr className="bg-slate-50 text-[10px] text-slate-600 border-b border-slate-300">
                 <th className="border-r border-slate-200 px-1.5 py-1 text-right">(1) Freq 1x</th>
@@ -293,13 +327,14 @@ export function KanbanSheet({
                 <th className="border-r border-slate-300 px-1.5 py-1 text-right">(7) Safety</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody ref={tbodyRef} className="divide-y divide-slate-200">
               {summary.rows.map((row, idx) => (
-                <tr key={row.part.id} className="hover:bg-slate-50/80">
+                <tr key={row.part.id} data-part-idx={idx} className="hover:bg-slate-50/80">
                   <td className="border-r border-slate-200 px-2 py-1.5 text-center font-mono text-slate-500">{idx + 1}</td>
                   <td className="border-r border-slate-200 px-1 py-1">
                     <input
                       type="text"
+                      data-part-col="partNo"
                       value={row.part.partNo}
                       placeholder="Part No..."
                       onChange={(e) => handlePartChange(row.part.id, 'partNo', e.target.value)}
@@ -370,6 +405,7 @@ export function KanbanSheet({
                     <input
                       type="number"
                       min={0}
+                      data-kca-enter-append={idx === summary.rows.length - 1 ? 'true' : undefined}
                       value={row.part.actualKanban}
                       onChange={(e) => handlePartChange(row.part.id, 'actualKanban', Math.max(0, Number(e.target.value) || 0))}
                       className="kca-input-cell w-full rounded px-1.5 py-1 text-xs text-right"
@@ -379,15 +415,26 @@ export function KanbanSheet({
                     {row.diffKanban}
                   </td>
                   <td className="px-1 text-center no-print">
-                    <button
-                      type="button"
-                      onClick={() => handleDeletePart(row.part.id)}
-                      disabled={data.parts.length <= 1}
-                      aria-label={`Hapus ${row.part.partNo}`}
-                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="inline-flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleInsertPartAfter(idx)}
+                        title="Sisipkan part di bawah"
+                        aria-label={`Sisipkan baris setelah baris ${idx + 1}`}
+                        className="rounded p-1 text-slate-400 hover:bg-sky-50 hover:text-sky-700"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePart(row.part.id)}
+                        disabled={data.parts.length <= 1}
+                        aria-label={`Hapus ${row.part.partNo}`}
+                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

@@ -47,11 +47,13 @@ export function isNavigableField(el: Element): el is HTMLInputElement | HTMLSele
 export function getNextFieldIndex(
   currentIndex: number,
   total: number,
-  direction: 1 | -1 = 1
+  direction: 1 | -1 = 1,
+  wrap = false
 ): number | null {
   if (total <= 0 || currentIndex < 0 || currentIndex >= total) return null;
   const next = currentIndex + direction;
-  if (next < 0 || next >= total) return null;
+  if (next < 0) return wrap ? total - 1 : null;
+  if (next >= total) return wrap ? 0 : null;
   return next;
 }
 
@@ -60,6 +62,24 @@ export function shouldClearOnFocus(tagName: string, inputType: string, value: st
   const type = (inputType || 'text').toLowerCase();
   if (type !== 'number') return false;
   return isZeroNumericString(value);
+}
+
+export function shouldStepBackOnArrowLeft(
+  inputType: string,
+  value: string,
+  selectionStart: number | null,
+  selectionEnd: number | null,
+  hadClearedZero: boolean
+): boolean {
+  const type = (inputType || 'text').toLowerCase();
+  if (type === 'number') {
+    return value === '' || hadClearedZero;
+  }
+  if (value === '') return true;
+  if (selectionStart !== null && selectionEnd !== null) {
+    return selectionStart === 0 && selectionEnd === 0;
+  }
+  return false;
 }
 
 function setNativeInputValue(input: HTMLInputElement, nextValue: string): void {
@@ -79,14 +99,14 @@ function isElementVisible(el: HTMLElement): boolean {
   return rect.width > 0 && rect.height > 0;
 }
 
-function findScopeRoot(target: HTMLElement): HTMLElement {
+function findScopeRoot(target: HTMLElement): { root: HTMLElement; isForm: boolean } {
   const form = target.closest('form');
-  if (form instanceof HTMLElement) return form;
+  if (form instanceof HTMLElement) return { root: form, isForm: true };
   const dialog = target.closest('[role="dialog"]');
-  if (dialog instanceof HTMLElement) return dialog;
+  if (dialog instanceof HTMLElement) return { root: dialog, isForm: false };
   const main = target.closest('main');
-  if (main instanceof HTMLElement) return main;
-  return document.body;
+  if (main instanceof HTMLElement) return { root: main, isForm: false };
+  return { root: document.body, isForm: false };
 }
 
 function collectNavigableFields(scope: HTMLElement): (HTMLInputElement | HTMLSelectElement)[] {
@@ -107,6 +127,57 @@ export function attachGlobalInputUx(): () => void {
   const CLEARED_ATTR = 'data-kca-cleared-zero';
   const CLEAR_JUST_MOUSE_DOWN = new WeakSet<HTMLElement>();
 
+  const ARROW_LEFT_READY = new WeakSet<HTMLInputElement>();
+
+  const clearZeroNowAndAfterRender = (target: HTMLInputElement) => {
+    const type = (target.type || 'text').toLowerCase();
+    if (!shouldClearOnFocus(target.tagName, type, target.value)) return false;
+
+    const orig = target.value;
+    target.setAttribute(CLEARED_ATTR, orig);
+    setNativeInputValue(target, '');
+
+    const enforceClear = () => {
+      if (document.activeElement === target && target.hasAttribute(CLEARED_ATTR) && isZeroNumericString(target.value)) {
+        setNativeInputValue(target, '');
+      }
+    };
+    queueMicrotask(enforceClear);
+    window.requestAnimationFrame(enforceClear);
+    return true;
+  };
+
+  const moveFocus = (target: HTMLInputElement | HTMLSelectElement, direction: 1 | -1): boolean => {
+    const { root, isForm } = findScopeRoot(target);
+    const fields = collectNavigableFields(root);
+    const currentIndex = fields.indexOf(target);
+    if (currentIndex === -1) return false;
+
+    // Allow tables to auto-append a new row when pressing Enter forward on the final cell
+    if (direction === 1 && target.hasAttribute('data-kca-enter-append')) {
+      const appendEvent = new CustomEvent('kca-enter-append', {
+        bubbles: true,
+        cancelable: true,
+      });
+      target.dispatchEvent(appendEvent);
+      return true;
+    }
+
+    const nextIndex = getNextFieldIndex(currentIndex, fields.length, direction, !isForm);
+    if (nextIndex === null) {
+      return false;
+    }
+
+    const nextField = fields[nextIndex];
+    nextField.focus();
+    try {
+      nextField.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    } catch {
+      // Ignore scrollIntoView errors in older browsers
+    }
+    return true;
+  };
+
   const handleMouseDown = (e: MouseEvent) => {
     const target = e.target;
     if (target instanceof HTMLInputElement && isNavigableField(target)) {
@@ -120,25 +191,19 @@ export function attachGlobalInputUx(): () => void {
     const target = e.target;
     if (target instanceof HTMLInputElement && CLEAR_JUST_MOUSE_DOWN.has(target)) {
       CLEAR_JUST_MOUSE_DOWN.delete(target);
-      // Prevent Chrome from immediately collapsing text selection on click into non-zero text inputs
-      const type = (target.type || 'text').toLowerCase();
-      if (type === 'text' && target.value.length > 0 && !target.hasAttribute(CLEARED_ATTR)) {
-        // Keep user cursor placement natural for long text editing; do nothing aggressive
-      }
     }
   };
 
   const handleFocusIn = (e: FocusEvent) => {
     const target = e.target;
     if (!(target instanceof HTMLInputElement) || !isNavigableField(target)) return;
+    ARROW_LEFT_READY.delete(target);
 
-    const type = (target.type || 'text').toLowerCase();
-    if (shouldClearOnFocus(target.tagName, type, target.value)) {
-      target.setAttribute(CLEARED_ATTR, target.value);
-      setNativeInputValue(target, '');
+    if (clearZeroNowAndAfterRender(target)) {
       return;
     }
 
+    const type = (target.type || 'text').toLowerCase();
     // For non-zero numeric inputs, select the value so typing replaces it in one keystroke
     // while keeping ArrowUp/ArrowDown working natively.
     if (type === 'number' && target.value.length > 0) {
@@ -156,14 +221,18 @@ export function attachGlobalInputUx(): () => void {
 
   const handleInput = (e: Event) => {
     const target = e.target;
-    if (target instanceof HTMLInputElement && target.hasAttribute(CLEARED_ATTR)) {
-      target.removeAttribute(CLEARED_ATTR);
+    if (target instanceof HTMLInputElement) {
+      ARROW_LEFT_READY.delete(target);
+      if (target.hasAttribute(CLEARED_ATTR)) {
+        target.removeAttribute(CLEARED_ATTR);
+      }
     }
   };
 
   const handleFocusOut = (e: FocusEvent) => {
     const target = e.target;
     if (!(target instanceof HTMLInputElement)) return;
+    ARROW_LEFT_READY.delete(target);
     const prevZero = target.getAttribute(CLEARED_ATTR);
     if (prevZero !== null) {
       target.removeAttribute(CLEARED_ATTR);
@@ -192,30 +261,57 @@ export function attachGlobalInputUx(): () => void {
       return;
     }
 
+    if (e.key === 'ArrowRight' && target instanceof HTMLInputElement) {
+      ARROW_LEFT_READY.delete(target);
+    }
+
+    // ArrowLeft at empty field / cursor start (or 2nd press on numeric field) -> jump back to previous column
+    if (
+      e.key === 'ArrowLeft' &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.shiftKey &&
+      !e.isComposing &&
+      target instanceof HTMLInputElement &&
+      isNavigableField(target)
+    ) {
+      let selStart: number | null = null;
+      let selEnd: number | null = null;
+      try {
+        selStart = target.selectionStart;
+        selEnd = target.selectionEnd;
+      } catch {
+        // Ignore on number/date inputs
+      }
+      const inputType = (target.type || 'text').toLowerCase();
+      if (
+        shouldStepBackOnArrowLeft(
+          inputType,
+          target.value,
+          selStart,
+          selEnd,
+          target.hasAttribute(CLEARED_ATTR)
+        ) ||
+        (inputType === 'number' && ARROW_LEFT_READY.has(target))
+      ) {
+        ARROW_LEFT_READY.delete(target);
+        if (moveFocus(target, -1)) {
+          e.preventDefault();
+        }
+      } else if (inputType === 'number') {
+        ARROW_LEFT_READY.add(target);
+      }
+      return;
+    }
+
     // Enter / Shift+Enter -> move to next / previous input field
     if (e.key !== 'Enter' || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
     if (!isNavigableField(target)) return;
 
-    const scope = findScopeRoot(target);
-    const fields = collectNavigableFields(scope);
-    const currentIndex = fields.indexOf(target);
-    if (currentIndex === -1) return;
-
     const direction: 1 | -1 = e.shiftKey ? -1 : 1;
-    const nextIndex = getNextFieldIndex(currentIndex, fields.length, direction);
-
-    if (nextIndex === null) {
-      // Allow native form submit on the last field inside a <form>
-      return;
-    }
-
-    e.preventDefault();
-    const nextField = fields[nextIndex];
-    nextField.focus();
-    try {
-      nextField.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    } catch {
-      // Ignore scrollIntoView errors in older browsers
+    if (moveFocus(target, direction)) {
+      e.preventDefault();
     }
   };
 

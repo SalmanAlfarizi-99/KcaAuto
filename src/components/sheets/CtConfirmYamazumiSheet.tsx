@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { CtConfirmationSheet, KcaLineRecord } from '../../types/kca';
-import { computeCtConfirmation, computeLineOutline } from '../../utils/kcaMath';
+import { computeCtConfirmation, computeLineOutline, computeRefCt, formatRefModelLabel } from '../../utils/kcaMath';
 import { downloadCsv } from '../../lib/kcaRepository';
 import { SheetHeader } from '../ui/SheetHeader';
 
@@ -22,6 +22,9 @@ export function CtConfirmYamazumiSheet({
   const sheet = phase === 'before' ? record.data.ctBefore : record.data.ctAfter;
   const setSheet = phase === 'before' ? onUpdateBefore : onUpdateAfter;
   const summary = computeCtConfirmation(sheet.positions);
+  const refCt = computeRefCt(record.data.parts);
+  const refModelLabel = formatRefModelLabel(refCt.refPart);
+  const displayModelName = sheet.modelName.trim() || refModelLabel;
 
   const handleCycleChange = (
     posNo: number,
@@ -148,7 +151,7 @@ export function CtConfirmYamazumiSheet({
             YAMAZUMI CHART {phase === 'after' ? 'AFTER KCA' : ''}
           </div>
           <div className="text-xs font-medium text-slate-600">
-            KONFIRMASI CT {record.lineName} · MODEL : {sheet.modelName || '—'}
+            KONFIRMASI CT {record.lineName} · MODEL : {displayModelName || '—'}
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-center gap-5 text-xs text-slate-600">
             <span className="inline-flex items-center gap-1.5">
@@ -323,15 +326,27 @@ export function CtConfirmYamazumiSheet({
             className="kca-input-cell flex-1 rounded px-2.5 py-1.5"
           />
         </label>
-        <label className="flex items-center gap-3">
-          <span className="w-28 text-slate-600 font-medium">Model Diukur</span>
-          <input
-            type="text"
-            value={sheet.modelName}
-            onChange={(e) => setSheet({ ...sheet, modelName: e.target.value })}
-            className="kca-input-cell flex-1 rounded px-2.5 py-1.5"
-          />
-        </label>
+        <div className="flex items-center gap-3">
+          <label className="flex flex-1 items-center gap-3">
+            <span className="w-28 text-slate-600 font-medium shrink-0">Model Diukur</span>
+            <input
+              type="text"
+              value={displayModelName}
+              placeholder={refModelLabel || 'Sesuai CT Referensi (05)'}
+              onChange={(e) => setSheet({ ...sheet, modelName: e.target.value })}
+              className="kca-input-cell flex-1 rounded px-2.5 py-1.5"
+            />
+          </label>
+          {sheet.modelName.trim() && refModelLabel && sheet.modelName.trim() !== refModelLabel ? (
+            <button
+              type="button"
+              onClick={() => setSheet({ ...sheet, modelName: '' })}
+              className="rounded border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100 whitespace-nowrap no-print"
+            >
+              Ikuti CT Ref
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {/* Multi-POS Measurement Grids (exact layout of PDF Pages 6 & 8) */}

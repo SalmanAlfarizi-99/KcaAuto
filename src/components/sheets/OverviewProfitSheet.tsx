@@ -169,7 +169,7 @@ export function OverviewProfitSheet({
         title={`Dashboard Produktivitas & Impact Profit`}
         subtitle={`${record.productFamily} · Grup ${record.groupName} · PIC ${record.picName}`}
         lineName={record.lineName}
-        dateLabel={record.monthLabel}
+        dateLabel={record.monthLabel || undefined}
         showManualLegend={false}
       />
 

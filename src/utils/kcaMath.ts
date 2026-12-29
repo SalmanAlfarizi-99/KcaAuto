@@ -255,7 +255,10 @@ export function computeRefCt(parts: KanbanPartRow[]): RefCtSummary {
 
   for (const part of candidateRows) {
     const prod = part.ctSec * part.qtyProdMonth;
-    if (prod > maxAxB) {
+    if (
+      prod > maxAxB ||
+      (maxAxB === 0 && prod === 0 && part.ctSec > 0 && (!refPart || refPart.ctSec === 0))
+    ) {
       maxAxB = prod;
       refPart = part;
     }
@@ -282,9 +285,35 @@ export function computeRefCt(parts: KanbanPartRow[]): RefCtSummary {
   };
 }
 
+export function formatRefModelLabel(refPart: KanbanPartRow | null): string {
+  if (!refPart) return '';
+  const name = refPart.partName.trim();
+  const no = refPart.partNo.trim();
+  if (name && no) return `${name} (${no})`;
+  return name || no;
+}
+
 // ---------------------------------------------------------------------------
 // Page 3: Standardized Work Combination Table (SWCT)
 // ---------------------------------------------------------------------------
+
+/**
+ * Ensures SWCT elements are numbered sequentially starting at 1 within each OP (associate),
+ * so moving an element to another POS/OP restarts at sequence 1 rather than continuing prior POS numbers.
+ */
+export function resequenceSwctByPos(elements: SwctElement[]): SwctElement[] {
+  const counters = new Map<number, number>();
+  return elements.map((el) => {
+    const assoc = Math.max(1, Math.round(Number(el.associate) || 1));
+    const nextSeq = (counters.get(assoc) ?? 0) + 1;
+    counters.set(assoc, nextSeq);
+    return {
+      ...el,
+      associate: assoc,
+      sequence: nextSeq,
+    };
+  });
+}
 
 export interface SwctRowComputed extends SwctElement {
   netCumulative: number;
@@ -508,9 +537,15 @@ export function computeDekidakaPitch(data: KcaLineData): DekidakaPitchSummary {
   const bctSec = roundTo(ctConfirmBefore.bctSec, 1);
   const ttSec = outline.taktTimeSec;
 
-  const partRatios = ref.rows.map((r) => ({
-    part: r.part,
-    ratioCt: r.ratioCt,
+  const activeDekidakaParts = data.parts.filter(
+    (p) =>
+      p.qtyProdMonth > 0 ||
+      data.dekidakaDays.some((d) => (Number(d.shiftA[p.id]) || 0) + (Number(d.shiftB[p.id]) || 0) > 0)
+  );
+  const ratioBaseParts = activeDekidakaParts.length > 0 ? activeDekidakaParts : data.parts;
+  const partRatios = ratioBaseParts.map((part) => ({
+    part,
+    ratioCt: roundTo(safeDiv(part.ctSec, ref.refCtSec, 0), 4),
   }));
 
   const entries: DekidakaDayPitch[] = [];

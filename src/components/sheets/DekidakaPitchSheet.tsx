@@ -3,6 +3,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  LabelList,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -71,6 +72,14 @@ export function DekidakaPitchSheet({ record }: DekidakaPitchSheetProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 font-mono tabular-nums">
+              <tr className="bg-slate-50/60">
+                <td className="border-r border-slate-300 px-3 py-1.5 font-sans text-slate-600">Qty Ori (Hal 2)</td>
+                {pitch.entries.map((e) => (
+                  <td key={`qo-${e.dateKey}-${e.shift}`} className="border-r border-slate-200 px-2 py-1.5 text-right text-slate-600">
+                    {e.qtyOriTotal || '—'}
+                  </td>
+                ))}
+              </tr>
               <tr>
                 <td className="border-r border-slate-300 px-3 py-1.5 font-sans font-medium text-slate-700">Qty Adj (Pcs) [A]</td>
                 {pitch.entries.map((e) => (
@@ -132,18 +141,39 @@ export function DekidakaPitchSheet({ record }: DekidakaPitchSheetProps) {
         </div>
 
         <div className="p-4 border-t border-slate-200">
-          <div className="h-[290px] w-full">
+          {pitch.partRatios.some((pr) => pr.part.ctSec <= 0) ? (
+            <p className="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Sebagian part belum memiliki nilai <strong>CT (sec)</strong> di halaman <strong>01 PI Kanban</strong>, sehingga Ratio CT menjadi 0 dan Qty Adj tidak ikut terhitung.
+            </p>
+          ) : null}
+          <div className="h-[300px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 20, right: 24, left: 4, bottom: 8 }}>
+              <BarChart data={chartData} margin={{ top: 28, right: 24, left: 4, bottom: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#334155', fontWeight: 600 }} />
-                <YAxis tick={{ fontSize: 11, fill: '#64748b' }} domain={[0, (max: number) => Math.ceil((Math.max(max, pitch.taktTimeSec, 40) + 20) / 20) * 20]} unit="s" />
+                <YAxis tick={{ fontSize: 11, fill: '#64748b' }} domain={[0, (max: number) => Math.ceil((Math.max(max, pitch.taktTimeSec, 40) + 28) / 20) * 20]} unit="s" />
                 <Tooltip
                   formatter={(v: unknown, name: unknown) => [`${Number(v).toFixed(1)} sec`, String(name)]}
                   contentStyle={{ borderRadius: '6px', borderColor: '#cbd5e1', fontSize: '12px', fontFamily: 'JetBrains Mono, monospace' }}
                 />
                 <Bar dataKey="BCT" stackId="p" fill="#0ea5e9" name="BCT" maxBarSize={76} />
-                <Bar dataKey="LossTime" stackId="p" fill="#ec4899" name="Loss Time" maxBarSize={76} />
+                <Bar dataKey="LossTime" stackId="p" fill="#ec4899" name="Loss Time" maxBarSize={76}>
+                  <LabelList
+                    dataKey="total"
+                    position="top"
+                    offset={6}
+                    formatter={(v: unknown) => {
+                      const n = Number(v);
+                      return n > 0 ? n.toFixed(1) : '';
+                    }}
+                    style={{
+                      fill: '#0f172a',
+                      fontSize: 11,
+                      fontWeight: 700,
+                      fontFamily: 'JetBrains Mono, monospace',
+                    }}
+                  />
+                </Bar>
                 {pitch.taktTimeSec > 0 && (
                   <ReferenceLine
                     y={pitch.taktTimeSec}

@@ -58,7 +58,7 @@ export function EditLineModal({
     onSaveMeta({
       lineName: lineName.trim().toUpperCase(),
       productFamily: productFamily.trim() || 'General Manufacturing',
-      monthLabel: monthLabel.trim().toUpperCase() || record.monthLabel,
+      monthLabel: monthLabel.trim().toUpperCase(),
       groupName: groupName.trim() || 'A',
       picName: picName.trim() || 'Leader / Engineer',
       revisionDate: revisionDate.trim() || new Date().toISOString().slice(0, 10),
@@ -122,7 +122,7 @@ export function EditLineModal({
                 type="text"
                 value={monthLabel}
                 onChange={(e) => setMonthLabel(e.target.value)}
-                placeholder="SEPTEMBER 2026"
+                placeholder="BULAN TAHUN"
                 className="kca-input-cell mt-1 w-full rounded px-2.5 py-1.5 text-sm text-left"
               />
             </label>

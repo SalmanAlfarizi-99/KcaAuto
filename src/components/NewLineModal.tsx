@@ -19,10 +19,20 @@ interface NewLineModalProps {
   }) => void;
 }
 
+const MONTH_NAMES_ID = [
+  'JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI',
+  'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER',
+];
+
+function getCurrentMonthPlaceholder(): string {
+  const now = new Date();
+  return `${MONTH_NAMES_ID[now.getMonth()]} ${now.getFullYear()}`;
+}
+
 export function NewLineModal({ open, onClose, onCreate }: NewLineModalProps) {
   const [lineName, setLineName] = useState('');
   const [productFamily, setProductFamily] = useState('');
-  const [monthLabel, setMonthLabel] = useState('SEPTEMBER 2026');
+  const [monthLabel, setMonthLabel] = useState('');
   const [groupName, setGroupName] = useState('A');
   const [picName, setPicName] = useState('');
   const [workingDays, setWorkingDays] = useState(20);
@@ -66,6 +76,7 @@ export function NewLineModal({ open, onClose, onCreate }: NewLineModalProps) {
     });
     setLineName('');
     setProductFamily('');
+    setMonthLabel('');
     setPicName('');
     setMpCount(3);
     setOffLineMp(0);
@@ -137,6 +148,7 @@ export function NewLineModal({ open, onClose, onCreate }: NewLineModalProps) {
                 type="text"
                 value={monthLabel}
                 onChange={(e) => setMonthLabel(e.target.value)}
+                placeholder={`Contoh: ${getCurrentMonthPlaceholder()}`}
                 className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
               />
             </label>
